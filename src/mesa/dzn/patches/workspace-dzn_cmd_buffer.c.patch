@@ -1,0 +1,40 @@
+--- a/src/microsoft/vulkan/dzn_cmd_buffer.c
++++ b/src/microsoft/vulkan/dzn_cmd_buffer.c
+@@ -1,3 +1,6 @@
++#include <vulkan/vulkan.h>
++typedef void (*WorkEvent)(VkCommandBuffer,int);
++extern WorkEvent acc_work_event;
+ /*
+  * Copyright © Microsoft Corporation
+  *
+@@ -392,6 +395,7 @@
+ {
+    if (!cbuf)
+       return;
++   if(acc_work_event) acc_work_event((VkCommandBuffer)(void*)cbuf,0);
+ 
+    struct dzn_cmd_buffer *cmdbuf = container_of(cbuf, struct dzn_cmd_buffer, vk);
+ 
+@@ -463,6 +467,7 @@
+ static void
+ dzn_cmd_buffer_reset(struct vk_command_buffer *cbuf, VkCommandBufferResetFlags flags)
+ {
++   if(acc_work_event) acc_work_event((VkCommandBuffer)(void*)cbuf,0);
+    struct dzn_cmd_buffer *cmdbuf = container_of(cbuf, struct dzn_cmd_buffer, vk);
+ 
+    /* Reset the state */
+@@ -728,6 +733,7 @@
+ {
+    VK_FROM_HANDLE(dzn_cmd_buffer, cmdbuf, commandBuffer);
+    vk_command_buffer_begin(&cmdbuf->vk, info);
++   if(acc_work_event) acc_work_event(commandBuffer,cmdbuf->vk.level==VK_COMMAND_BUFFER_LEVEL_PRIMARY && !(info->flags & VK_COMMAND_BUFFER_USAGE_SIMULTANEOUS_USE_BIT));
+    if (cmdbuf->vk.level == VK_COMMAND_BUFFER_LEVEL_PRIMARY)
+       ID3D12GraphicsCommandList1_Reset(cmdbuf->cmdlist, cmdbuf->cmdalloc, NULL);
+    return vk_command_buffer_get_record_result(&cmdbuf->vk);
+@@ -6378,3 +6384,6 @@
+       cb->state.bindpoint[g].dirty |= DZN_CMD_BINDPOINT_DIRTY_HEAPS;
+    fprintf(stderr,"ACC_ASTC_META dims=%ux%u groups=%ux%u heaps_changed=%d\n",dims[0],dims[1],gx,gy,heap_change);
+ }
++
++void acc_work_error(VkCommandBuffer c,VkResult r);
++void acc_work_error(VkCommandBuffer c,VkResult r){VK_FROM_HANDLE(dzn_cmd_buffer,b,c);vk_command_buffer_set_error(&b->vk,r);}

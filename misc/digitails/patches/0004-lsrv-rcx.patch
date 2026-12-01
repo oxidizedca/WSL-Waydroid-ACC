@@ -1,0 +1,16 @@
+--- a/lite_translator/arm64_to_x86_64/lite_translator_integer_ctrl.inc
++++ b/lite_translator/arm64_to_x86_64/lite_translator_integer_ctrl.inc
+@@ -1018,6 +1018,13 @@
+       case Decoder::DataProc2SrcOpcode::kLsrv:
+       case Decoder::DataProc2SrcOpcode::kAsrv:
+       case Decoder::DataProc2SrcOpcode::kRorv: {
++        // The shift count is already in CL; shift the destination directly.
++        if (is_64bit && opcode == Decoder::DataProc2SrcOpcode::kLsrv &&
++            src2 == Assembler::rcx && res != Assembler::rcx) {
++          as_.Movq(res, src1);
++          as_.ShrqByCl(res);
++          break;
++        }
+         // save/restore rcx (now in allocator pool)
+         // All variable-shift instructions use CL for the shift amount.
+         as_.Subq(Assembler::rsp, 8);

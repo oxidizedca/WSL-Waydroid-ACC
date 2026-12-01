@@ -1,0 +1,3 @@
+# Preserve copied working-tree bytes and pinned release checksums on Windows.
+kernel-su/** -text
+

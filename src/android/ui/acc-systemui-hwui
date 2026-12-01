@@ -1,0 +1,5 @@
+#!/system/bin/sh
+# Only the SystemUI process uses the paired Ganesh recorder.
+lib=/system/lib64/acc-systemui/libhwui.so
+if [ -r "$lib" ]; then export LD_PRELOAD="$lib${LD_PRELOAD:+:$LD_PRELOAD}"; fi
+exec "$@"

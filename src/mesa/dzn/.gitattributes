@@ -1,0 +1,5 @@
+# Preserve third-party patch bytes and the source inputs used by the generator.
+patches/*.patch -text
+patches/series text eol=lf
+hal/*.inc text eol=lf
+astc/*.comp text eol=lf

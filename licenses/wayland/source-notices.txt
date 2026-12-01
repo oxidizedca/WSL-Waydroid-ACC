@@ -1,7 +1,7 @@
 Source file notices (identical blocks grouped by path)
 
 ================================================================
-src/core.c
+src/acc/core.c
 
 /*
  * Copyright © 2008-2011 Kristian Høgsberg
@@ -31,9 +31,9 @@ src/core.c
  */
 
 ================================================================
-src/wayland-client-core.h
-src/wayland-client.h
-src/wayland-util.h
+src/acc/wayland-client-core.h
+src/acc/wayland-client.h
+src/acc/wayland-util.h
 
 /*
  * Copyright © 2008 Kristian Høgsberg
@@ -61,7 +61,7 @@ src/wayland-util.h
  */
 
 ================================================================
-src/wayland-client-protocol.h
+src/acc/wayland-client-protocol.h
 
 /**
  * @page page_wayland The wayland protocol
@@ -120,7 +120,7 @@ src/wayland-client-protocol.h
  */
 
 ================================================================
-src/wayland-version.h
+src/acc/wayland-version.h
 
 /*
  * Copyright © 2012 Intel Corporation

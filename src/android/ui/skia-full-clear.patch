@@ -1,0 +1,100 @@
+diff --git a/src/gpu/ganesh/vk/GrVkCommandBuffer.cpp b/src/gpu/ganesh/vk/GrVkCommandBuffer.cpp
+--- a/src/gpu/ganesh/vk/GrVkCommandBuffer.cpp
++++ b/src/gpu/ganesh/vk/GrVkCommandBuffer.cpp
+@@ -483,7 +483,30 @@
+ 
+     SkASSERT(framebuffer);
+ 
+-    this->addingWork(gpu);
++    // addingWork() flushed barriers for earlier commands. The final pending
++    // image barrier describes the transition into this pass; a matching
++    // discard applies to that transition alone.
++    bool recorded = false;
++    if (gpu->accClearBarrier() && !framebuffer->isExternal() && !this->isWrapped() &&
++        !fActiveRenderPass && fBufferBarriers.empty() && fImageBarriers.size() == 1 &&
++        fImageBarriers.begin() && clearValues && renderPass->hasOnlyStoredColorClear()) {
++        const auto* img = framebuffer->colorAttachment();
++        const auto& b = fImageBarriers[0];
++        if (img && img->mipLevels() == 1 && b.image == img->image() &&
++            bounds == SkIRect::MakeSize(img->dimensions())) {
++            recorded = gpu->accClearBarrier()(fCmdBuffer, fSrcStageMask, fDstStageMask,
++                    fBarriersByRegion ? VK_DEPENDENCY_BY_REGION_BIT : 0, &b,
++                    bounds.width(), bounds.height()) == VK_TRUE;
++        }
++    }
++    if (recorded) {
++        fImageBarriers.clear();
++        fBarriersByRegion = false;
++        fSrcStageMask = fDstStageMask = 0;
++        fHasWork = true;
++    } else {
++        this->addingWork(gpu);
++    }
+ 
+     VkRenderPassBeginInfo beginInfo;
+     VkRect2D renderArea;
+diff --git a/src/gpu/ganesh/vk/GrVkFramebuffer.h b/src/gpu/ganesh/vk/GrVkFramebuffer.h
+--- a/src/gpu/ganesh/vk/GrVkFramebuffer.h
++++ b/src/gpu/ganesh/vk/GrVkFramebuffer.h
+@@ -76,6 +76,7 @@
+         return fCompatibleRenderPassHandle;
+     }
+ 
++    const GrVkImage* colorAttachment() const { return fColorAttachment.get(); }
+     GrVkImage* colorAttachment() { return fColorAttachment.get(); }
+     GrVkImage* resolveAttachment() { return fResolveAttachment.get(); }
+     GrVkImage* stencilAttachment() { return fStencilAttachment.get(); }
+diff --git a/src/gpu/ganesh/vk/GrVkGpu.cpp b/src/gpu/ganesh/vk/GrVkGpu.cpp
+--- a/src/gpu/ganesh/vk/GrVkGpu.cpp
++++ b/src/gpu/ganesh/vk/GrVkGpu.cpp
+@@ -214,6 +214,10 @@
+     this->initCaps(fVkCaps);
+ 
+     VK_CALL(GetPhysicalDeviceProperties(backendContext.fPhysicalDevice, &fPhysDevProps));
++#if defined(SK_BUILD_FOR_ANDROID)
++    fAccClearBarrier = reinterpret_cast<AccClearBarrier>(backendContext.fGetProc(
++            "vkAccCmdAcquireBeforeFullColorClearV1", VK_NULL_HANDLE, fDevice));
++#endif
+     VK_CALL(GetPhysicalDeviceMemoryProperties(backendContext.fPhysicalDevice, &fPhysDevMemProps));
+ 
+     fResourceProvider.init();
+diff --git a/src/gpu/ganesh/vk/GrVkGpu.h b/src/gpu/ganesh/vk/GrVkGpu.h
+--- a/src/gpu/ganesh/vk/GrVkGpu.h
++++ b/src/gpu/ganesh/vk/GrVkGpu.h
+@@ -113,6 +113,11 @@
+     VkPhysicalDevice physicalDevice() const { return fPhysicalDevice; }
+     VkDevice device() const { return fDevice; }
+     VkQueue  queue() const { return fQueue; }
++    // Resolve the optional Waydroid recorder for this Vulkan device.
++    // VK_FALSE leaves the transition to the regular Skia recording path.
++    using AccClearBarrier = VkBool32 (VKAPI_PTR *)(VkCommandBuffer, VkPipelineStageFlags,
++            VkPipelineStageFlags, VkDependencyFlags, const VkImageMemoryBarrier*, uint32_t, uint32_t);
++    AccClearBarrier accClearBarrier() const { return fAccClearBarrier; }
+     uint32_t  queueIndex() const { return fQueueIndex; }
+     GrVkCommandPool* cmdPool() const { return fMainCmdPool; }
+     const VkPhysicalDeviceProperties& physicalDeviceProperties() const {
+@@ -448,6 +453,7 @@
+                                         GrProtected);
+ 
+     sk_sp<const skgpu::VulkanInterface>                   fInterface;
++    AccClearBarrier                                       fAccClearBarrier = nullptr;
+     sk_sp<skgpu::VulkanMemoryAllocator>                   fMemoryAllocator;
+     sk_sp<GrVkCaps>                                       fVkCaps;
+     bool                                                  fDeviceIsLost = false;
+diff --git a/src/gpu/ganesh/vk/GrVkRenderPass.h b/src/gpu/ganesh/vk/GrVkRenderPass.h
+--- a/src/gpu/ganesh/vk/GrVkRenderPass.h
++++ b/src/gpu/ganesh/vk/GrVkRenderPass.h
+@@ -122,6 +122,13 @@
+     // index value.
+     bool colorAttachmentIndex(uint32_t* index) const;
+     bool stencilAttachmentIndex(uint32_t* index) const;
++    bool hasOnlyStoredColorClear() const {
++        return fAttachmentFlags == kColor_AttachmentFlag &&
++               fAttachmentsDescriptor.fAttachmentCount == 1 &&
++               fAttachmentsDescriptor.fColor.fSamples == 1 &&
++               fAttachmentsDescriptor.fColor.fLoadStoreOps ==
++                       LoadStoreOps(VK_ATTACHMENT_LOAD_OP_CLEAR, VK_ATTACHMENT_STORE_OP_STORE);
++    }
+     bool hasStencilAttachment() const { return fAttachmentFlags & kStencil_AttachmentFlag; }
+     bool hasResolveAttachment() const { return fAttachmentFlags & kResolve_AttachmentFlag; }
+ 

@@ -1,2 +1,8 @@
 /out/
 __pycache__/
+/toolchains/installed/
+/toolchains/.downloads/
+
+/prebuilts/kernelsu/release/.module.*/
+
+AGENTS.md

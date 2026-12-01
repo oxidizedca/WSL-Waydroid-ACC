@@ -1,0 +1,27 @@
+--- a/src/microsoft/vulkan/dzn_device.c
++++ b/src/microsoft/vulkan/dzn_device.c
+@@ -1,3 +1,9 @@
++#include <vulkan/vulkan.h>
++typedef void (*WorkEvent)(VkCommandBuffer,int);
++extern WorkEvent acc_work_event;
++WorkEvent acc_work_event;
++void acc_work_install(WorkEvent f);
++void acc_work_install(WorkEvent f){acc_work_event=f;}
+ /*
+  * Copyright © Microsoft Corporation
+  *
+@@ -2030,9 +2036,12 @@
+ vk_icdGetInstanceProcAddr(VkInstance instance,
+                           const char *pName)
+ {
++
+    extern void acc_dzn_astc_dispatch_v1(VkCommandBuffer,VkPipeline,VkPipelineLayout,VkDescriptorSet,const uint32_t *,uint32_t,uint32_t);
+-   if (!instance && !strcmp(pName, "acc_dzn_astc_dispatch_v1"))
+-      return (PFN_vkVoidFunction)acc_dzn_astc_dispatch_v1;
++   extern void acc_work_error(VkCommandBuffer,VkResult);
++   if(!instance && !strcmp(pName,"acc_work_install"))return (PFN_vkVoidFunction)acc_work_install;
++   if(!instance && !strcmp(pName,"acc_work_error"))return (PFN_vkVoidFunction)acc_work_error;
++   if(!instance && !strcmp(pName,"acc_dzn_astc_dispatch_v1"))return (PFN_vkVoidFunction)acc_dzn_astc_dispatch_v1;
+    return dzn_GetInstanceProcAddr(instance, pName);
+ }
+ 

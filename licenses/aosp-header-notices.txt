@@ -1,7 +1,7 @@
 Source file notices (identical blocks grouped by path)
 
 ================================================================
-include/android_stub/android/data_space.h
+src/include/android_stub/android/data_space.h
 
 /*
  * Copyright 2018 The Android Open Source Project
@@ -20,8 +20,8 @@ include/android_stub/android/data_space.h
  */
 
 ================================================================
-include/android_stub/android/hardware_buffer.h
-include/android_stub/vndk/hardware_buffer.h
+src/include/android_stub/android/hardware_buffer.h
+src/include/android_stub/vndk/hardware_buffer.h
 
 /*
  * Copyright 2017 The Android Open Source Project
@@ -40,7 +40,7 @@ include/android_stub/vndk/hardware_buffer.h
  */
 
 ================================================================
-include/android_stub/android/hdr_metadata.h
+src/include/android_stub/android/hdr_metadata.h
 
 /*
  * Copyright 2019 The Android Open Source Project
@@ -59,10 +59,10 @@ include/android_stub/android/hdr_metadata.h
  */
 
 ================================================================
-include/android_stub/android/log.h
-include/android_stub/cutils/compiler.h
-include/android_stub/cutils/native_handle.h
-include/cutils/native_handle.h
+src/include/android_stub/android/log.h
+src/include/android_stub/cutils/compiler.h
+src/include/android_stub/cutils/native_handle.h
+src/include/cutils/native_handle.h
 
 /*
  * Copyright (C) 2009 The Android Open Source Project
@@ -81,10 +81,10 @@ include/cutils/native_handle.h
  */
 
 ================================================================
-include/android_stub/android/native_window.h
-include/android_stub/android/rect.h
-src/hardware/hwcomposer.h
-src/hardware/hwcomposer_defs.h
+src/include/android_stub/android/native_window.h
+src/include/android_stub/android/rect.h
+src/acc/hardware/hwcomposer.h
+src/acc/hardware/hwcomposer_defs.h
 
 /*
  * Copyright (C) 2010 The Android Open Source Project
@@ -103,8 +103,8 @@ src/hardware/hwcomposer_defs.h
  */
 
 ================================================================
-include/android_stub/android/sync.h
-include/android_stub/sync/sync.h
+src/include/android_stub/android/sync.h
+src/include/android_stub/sync/sync.h
 
 /*
  *  sync.h
@@ -125,8 +125,8 @@ include/android_stub/sync/sync.h
  */
 
 ================================================================
-include/android_stub/backtrace/Backtrace.h
-include/android_stub/system/thread_defs.h
+src/include/android_stub/backtrace/Backtrace.h
+src/include/android_stub/system/thread_defs.h
 
 /*
  * Copyright (C) 2013 The Android Open Source Project
@@ -145,8 +145,8 @@ include/android_stub/system/thread_defs.h
  */
 
 ================================================================
-include/android_stub/backtrace/BacktraceMap.h
-include/android_stub/backtrace/backtrace_constants.h
+src/include/android_stub/backtrace/BacktraceMap.h
+src/include/android_stub/backtrace/backtrace_constants.h
 
 /*
  * Copyright (C) 2014 The Android Open Source Project
@@ -165,8 +165,8 @@ include/android_stub/backtrace/backtrace_constants.h
  */
 
 ================================================================
-include/android_stub/cutils/properties.h
-include/android_stub/log/logprint.h
+src/include/android_stub/cutils/properties.h
+src/include/android_stub/log/logprint.h
 
 /*
  * Copyright (C) 2006 The Android Open Source Project
@@ -185,7 +185,7 @@ include/android_stub/log/logprint.h
  */
 
 ================================================================
-include/android_stub/cutils/trace.h
+src/include/android_stub/cutils/trace.h
 
 /*
  * Copyright (C) 2012 The Android Open Source Project
@@ -204,12 +204,12 @@ include/android_stub/cutils/trace.h
  */
 
 ================================================================
-include/android_stub/hardware/fb.h
-include/android_stub/hardware/gralloc.h
-include/android_stub/hardware/hardware.h
-include/hardware/fb.h
-include/hardware/gralloc.h
-include/hardware/hardware.h
+src/include/android_stub/hardware/fb.h
+src/include/android_stub/hardware/gralloc.h
+src/include/android_stub/hardware/hardware.h
+src/include/hardware/fb.h
+src/include/hardware/gralloc.h
+src/include/hardware/hardware.h
 
 /*
  * Copyright (C) 2008 The Android Open Source Project
@@ -228,8 +228,8 @@ include/hardware/hardware.h
  */
 
 ================================================================
-include/android_stub/hardware/gralloc1.h
-include/android_stub/hardware/hwvulkan.h
+src/include/android_stub/hardware/gralloc1.h
+src/include/android_stub/hardware/hwvulkan.h
 
 /*
  * Copyright 2015 The Android Open Source Project
@@ -248,7 +248,7 @@ include/android_stub/hardware/hwvulkan.h
  */
 
 ================================================================
-include/android_stub/log/event_tag_map.h
+src/include/android_stub/log/event_tag_map.h
 
 /*
  * Copyright (C) 2007 The Android Open Source Project
@@ -267,7 +267,7 @@ include/android_stub/log/event_tag_map.h
  */
 
 ================================================================
-include/android_stub/log/log.h
+src/include/android_stub/log/log.h
 
 /*
  * Copyright (C) 2005-2014 The Android Open Source Project
@@ -286,7 +286,7 @@ include/android_stub/log/log.h
  */
 
 ================================================================
-include/android_stub/log/log_event_list.h
+src/include/android_stub/log/log_event_list.h
 
 /*
  * Copyright (C) 2005-2016 The Android Open Source Project
@@ -305,12 +305,12 @@ include/android_stub/log/log_event_list.h
  */
 
 ================================================================
-include/android_stub/log/log_id.h
-include/android_stub/log/log_main.h
-include/android_stub/log/log_radio.h
-include/android_stub/log/log_read.h
-include/android_stub/log/log_system.h
-include/android_stub/log/log_time.h
+src/include/android_stub/log/log_id.h
+src/include/android_stub/log/log_main.h
+src/include/android_stub/log/log_radio.h
+src/include/android_stub/log/log_read.h
+src/include/android_stub/log/log_system.h
+src/include/android_stub/log/log_time.h
 
 /*
  * Copyright (C) 2005-2017 The Android Open Source Project
@@ -329,10 +329,10 @@ include/android_stub/log/log_time.h
  */
 
 ================================================================
-include/android_stub/log/log_properties.h
-include/android_stub/log/log_safetynet.h
-include/android_stub/nativebase/nativebase.h
-include/android_stub/vndk/window.h
+src/include/android_stub/log/log_properties.h
+src/include/android_stub/log/log_safetynet.h
+src/include/android_stub/nativebase/nativebase.h
+src/include/android_stub/vndk/window.h
 
 /*
  * Copyright (C) 2017 The Android Open Source Project
@@ -351,7 +351,7 @@ include/android_stub/vndk/window.h
  */
 
 ================================================================
-include/android_stub/ndk/sync.h
+src/include/android_stub/ndk/sync.h
 
 /*
  *  Copyright 2017 The Android Open Source Project
@@ -370,9 +370,9 @@ include/android_stub/ndk/sync.h
  */
 
 ================================================================
-include/android_stub/system/camera.h
-include/android_stub/system/graphics.h
-include/android_stub/system/window.h
+src/include/android_stub/system/camera.h
+src/include/android_stub/system/graphics.h
+src/include/android_stub/system/window.h
 
 /*
  * Copyright (C) 2011 The Android Open Source Project
@@ -391,7 +391,7 @@ include/android_stub/system/window.h
  */
 
 ================================================================
-include/android_stub/system/radio.h
+src/include/android_stub/system/radio.h
 
 /*
  * Copyright (C) 2015 The Android Open Source Project

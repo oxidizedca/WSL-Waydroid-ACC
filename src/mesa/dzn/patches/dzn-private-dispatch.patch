@@ -1,0 +1,55 @@
+--- a/src/microsoft/vulkan/dzn_cmd_buffer.c
++++ b/src/microsoft/vulkan/dzn_cmd_buffer.c
+@@ -6341,3 +6341,40 @@
+ 
+    cmdbuf->state.dirty |= DZN_CMD_DIRTY_STENCIL_REF;
+ }
++void acc_dzn_astc_dispatch_v1(VkCommandBuffer,VkPipeline,VkPipelineLayout,VkDescriptorSet,const uint32_t *,uint32_t,uint32_t);
++/* Private HAL-to-ICD ABI v1. Uses the same precompiled pipeline, sets and
++ * shader as the image's ordinary decoder. No application Vulkan calls. */
++void
++acc_dzn_astc_dispatch_v1(VkCommandBuffer command, VkPipeline pipeline,
++                         VkPipelineLayout layout, VkDescriptorSet set,
++                         const uint32_t *dims, uint32_t gx, uint32_t gy)
++{
++   VK_FROM_HANDLE(dzn_cmd_buffer, cb, command);
++   const unsigned c = VK_PIPELINE_BIND_POINT_COMPUTE;
++   __typeof__(cb->state.bindpoint[0]) app = cb->state.bindpoint[c];
++   struct dzn_cmd_buffer_push_constant_state pc = cb->state.push_constant.compute;
++   __typeof__(cb->state.sysvals) sysvals = cb->state.sysvals;
++   struct dzn_descriptor_heap *old_heaps[NUM_POOL_TYPES];
++   memcpy(old_heaps, cb->state.heaps, sizeof(old_heaps));
++   /* Don't let an application set survive as an input to the meta pipeline. */
++   memset(&cb->state.bindpoint[c], 0, sizeof(app));
++   memset(&cb->state.push_constant.compute, 0, sizeof(pc));
++   dzn_CmdBindPipeline(command, c, pipeline);
++   dzn_CmdBindDescriptorSets(command,c,layout,0,1,&set,0,NULL);
++   dzn_CmdPushConstants(command,layout,VK_SHADER_STAGE_COMPUTE_BIT,0,16,dims);
++   dzn_CmdDispatchBase(command,0,0,0,gx,gy,1);
++   /* Keep the actual heaps & allocator state. Invalidate emitted D3D state,
++    * not the application's descriptor values or dynamic offsets. */
++   cb->state.bindpoint[c] = app;
++   cb->state.push_constant.compute = pc;
++   cb->state.sysvals = sysvals;
++   cb->state.pipeline = NULL;
++   cb->state.bindpoint[c].root_sig = NULL;
++   cb->state.bindpoint[c].dirty |= DZN_CMD_BINDPOINT_DIRTY_PIPELINE | DZN_CMD_BINDPOINT_DIRTY_HEAPS;
++   const unsigned g = VK_PIPELINE_BIND_POINT_GRAPHICS;
++   cb->state.bindpoint[g].dirty |= DZN_CMD_BINDPOINT_DIRTY_PIPELINE;
++   bool heap_change = memcmp(old_heaps, cb->state.heaps, sizeof(old_heaps)) != 0;
++   if (heap_change)
++      cb->state.bindpoint[g].dirty |= DZN_CMD_BINDPOINT_DIRTY_HEAPS;
++   fprintf(stderr,"ACC_ASTC_META dims=%ux%u groups=%ux%u heaps_changed=%d\n",dims[0],dims[1],gx,gy,heap_change);
++}
+--- a/src/microsoft/vulkan/dzn_device.c
++++ b/src/microsoft/vulkan/dzn_device.c
+@@ -2030,6 +2030,9 @@
+ vk_icdGetInstanceProcAddr(VkInstance instance,
+                           const char *pName)
+ {
++   extern void acc_dzn_astc_dispatch_v1(VkCommandBuffer,VkPipeline,VkPipelineLayout,VkDescriptorSet,const uint32_t *,uint32_t,uint32_t);
++   if (!instance && !strcmp(pName, "acc_dzn_astc_dispatch_v1"))
++      return (PFN_vkVoidFunction)acc_dzn_astc_dispatch_v1;
+    return dzn_GetInstanceProcAddr(instance, pName);
+ }
+ 

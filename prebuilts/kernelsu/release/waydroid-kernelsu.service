@@ -1,0 +1,12 @@
+[Unit]
+Description=Load the KernelSU module for Waydroid
+Before=waydroid-container.service
+ConditionKernelVersion=7.2.8-microsoft-standard-WSL2
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -ec 'test -d /sys/module/kernelsu || exec /usr/local/lib/waydroid-kernelsu/modloader /usr/local/lib/waydroid-kernelsu/kernelsu.ko'
+
+[Install]
+WantedBy=waydroid-container.service

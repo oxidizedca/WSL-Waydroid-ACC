@@ -1,0 +1,63 @@
+diff --git a/userspace/ksud/src/utils.rs b/userspace/ksud/src/utils.rs
+index 39a1800f3a94e4c0c477bc4746d29a5f2dcc9b1a..65ca07a6c350c81559f2aa1054d88258f159b5e5 100644
+--- a/userspace/ksud/src/utils.rs
++++ b/userspace/ksud/src/utils.rs
+@@ -189,13 +189,53 @@ pub fn switch_mnt_ns(pid: i32) -> Result<()> {
+ 
+ fn switch_cgroup(grp: &str, pid: u32) {
+     let path = Path::new(grp).join("cgroup.procs");
+-    if !path.exists() {
+-        return;
++    let result = match OpenOptions::new().append(true).open(path) {
++        std::result::Result::Ok(mut file) => write!(file, "{pid}"),
++        Err(e) if e.kind() == NotFound => return,
++        Err(e) => Err(e),
++    };
++    // Waydroid mounts an internal cgroup as its cgroup v2 root.
++    // An EBUSY on that root selects a child cgroup for the process;
++    // other failures follow the error-reporting path below.
++    if let Err(ref err) = result {
++        if err.raw_os_error() == Some(libc::EBUSY)
++            && grp == "/sys/fs/cgroup"
++            && switch_cgroup_v2_fallback(pid)
++        {
++            return;
++        }
+     }
++    if let Err(e) = result {
++        // Between fork and exec, write the diagnostic directly to stderr.
++        let mut buf = [0u8; 192];
++        let mut remaining = &mut buf[..];
++        let errno = e.raw_os_error().unwrap_or(0);
++        if writeln!(
++            remaining,
++            "ksud: {grp}/cgroup.procs: pid {pid}, errno {errno}"
++        )
++        .is_ok()
++        {
++            let unused = remaining.len();
++            let len = buf.len() - unused;
++            unsafe { libc::write(libc::STDERR_FILENO, buf.as_ptr().cast(), len) };
++        }
++    }
++}
+ 
+-    let fp = OpenOptions::new().append(true).open(path);
+-    if let std::result::Result::Ok(mut fp) = fp {
+-        let _ = write!(fp, "{pid}");
++/// Move the process into a leaf below the container's cgroup v2 root.
++/// The root delegates controllers to its children; the leaf holds the PID.
++/// Reuse the same leaf across calls so subsequent processes share its group.
++/// A successful cgroup.procs write completes the move.
++fn switch_cgroup_v2_fallback(pid: u32) -> bool {
++    let dir = Path::new("/sys/fs/cgroup/ksu_daemon");
++    if std::fs::create_dir_all(dir).is_err() {
++        return false;
++    }
++    let path = dir.join("cgroup.procs");
++    match OpenOptions::new().append(true).open(path) {
++        std::result::Result::Ok(mut file) => write!(file, "{pid}").is_ok(),
++        Err(_) => false,
+     }
+ }
+ 

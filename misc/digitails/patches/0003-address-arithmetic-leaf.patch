@@ -1,0 +1,37 @@
+--- a/lite_translator/arm64_to_x86_64/lite_translate_region.cc
++++ b/lite_translator/arm64_to_x86_64/lite_translate_region.cc
+@@ -183,10 +183,32 @@
+   Arm64LeafRecipe r{};
+   for (unsigned i = 0; i <= Arm64LeafRecipe::kMax; ++i) {
+     const unsigned span = 4 * (i + 1);
+-    if (end - pc < span || (pc & 4095) + span > 4096) break;
++    if (end < pc || end - pc < span || (pc & 4095) + span > 4096) break;
+     uint32_t w = *ToHostAddr<const uint32_t>(pc + 4*i);
+     if (w == 0xd65f03c0u && i) { r.pc=pc; r.count=i; return r; }
+-    if (i == Arm64LeafRecipe::kMax || !LeafWord(w)) break;
++    if (i == Arm64LeafRecipe::kMax) break;
++    if (!LeafWord(w)) {
++      // Recognize SXTW, MADD and ADD as a complete leaf ending in RET.
++      // The decoder uses the original words and their guest PCs.
++      if (i != 0 || (w & 0xfffffc00u) != 0x93407c00u ||  // SXTW Xd,Wn
++          (w & 31) >= 30 || ((w >> 5) & 31) >= 30 ||
++          end - pc < 16 || (pc & 4095) > 4096 - 16) break;
++      const auto* body = ToHostAddr<const uint32_t>(pc);
++      const uint32_t mul = body[1], add = body[2];
++      if ((mul & 0xffe08000u) != 0x9b000000u ||  // MADD Xd,Xn,Xm,Xa
++          (mul & 31) >= 30 || ((mul >> 5) & 31) >= 30 ||
++          ((mul >> 16) & 31) >= 30 || ((mul >> 10) & 31) >= 30 ||
++          (((mul >> 5) & 31) != (w & 31) && ((mul >> 16) & 31) != (w & 31)) ||
++          (add & 0xff800000u) != 0x91000000u ||  // ADD Xd,Xn,#imm{,LSL #12}
++          (add & 31) >= 30 || ((add >> 5) & 31) != (mul & 31) ||
++          body[3] != 0xd65f03c0u) break;
++      r.pc = pc;
++      r.count = 3;
++      r.words[0] = w;
++      r.words[1] = mul;
++      r.words[2] = add;
++      return r;
++    }
+     r.words[i]=w;
+   }
+   return {};
