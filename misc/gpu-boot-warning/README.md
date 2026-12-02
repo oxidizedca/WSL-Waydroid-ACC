@@ -17,22 +17,24 @@
 
 ## 核验、安装与恢复
 
-在 **WSL 的本目录**下执行下列命令之一。[部署脚本](deploy.sh)需要 `root` 权限以 EROFS loop 只读挂载 `/var/lib/waydroid/images/system.img`；安装和恢复要求已配置 Waydroid-ACC 的启动命令及可写 overlay。
+写入操作需要 `sudo`。脚本先预览修改范围；在 `Continue? [y/N]` 输入 `y` 或 `yes` 后才开始。终端实时显示输出和错误，结束时打印结果、退出码和脚本旁的 `deploy-*.log` 路径。权限不足、取消或只读检查均不创建部署日志。 单独复制此目录时，把 `scripts/deploy-audit.py` 一起复制到部署脚本旁。
+
+从 **WSL 中的仓库根目录**执行下列命令之一。[部署脚本](deploy.sh)需要 `root` 权限以 EROFS loop 只读挂载 `/var/lib/waydroid/images/system.img`；安装和恢复要求已配置 Waydroid-ACC 的启动命令及可写 overlay。
 
 > [!WARNING]
 > **安装或恢复前请先保存应用进度**：当需要替换文件时，脚本会重启 Waydroid 容器。
 
 | 目的 | 命令 | 行为说明 |
 |---|---|---|
-| 核验镜像 | `sudo bash deploy.sh verify` | 在临时目录生成并核对上述两个摘要，不修改容器与 overlay |
-| 手动安装 | `sudo bash deploy.sh install` | 在 Waydroid 运行时读取生效 JAR，校验并备份后写入修正版 |
-| 恢复镜像原件 | `sudo bash deploy.sh restore` | 从只读 `system.img` 提取原版写回 `overlay_rw`（若启动失败但可写层保留可识别 JAR，也可离线恢复） |
-| 仅生成文件 | `python3 make_services_jar.py stock.jar patched.jar` | 无需 `root` 或运行容器，校验输入输出摘要后生成新文件 |
+| 核验镜像 | `sudo bash misc/gpu-boot-warning/deploy.sh verify` | 在临时目录生成并核对上述两个摘要，不修改容器与 overlay |
+| 手动安装 | `sudo bash misc/gpu-boot-warning/deploy.sh install` | 在 Waydroid 运行时读取生效 JAR，校验并备份后写入修正版 |
+| 恢复镜像原件 | `sudo bash misc/gpu-boot-warning/deploy.sh restore` | 从只读 `system.img` 提取原版写回 `overlay_rw`（若启动失败但可写层保留可识别 JAR，也可离线恢复） |
+| 仅生成文件 | `python3 misc/gpu-boot-warning/make_services_jar.py "/path/to/stock.jar" "/path/to/patched.jar"` | 无需 `root` 或运行容器，校验输入输出摘要后生成新文件 |
 
 ### 脚本内部安全检查流程
 
 1. 获取部署锁与启动锁；若当前生效文件已是目标版本则直接跳过，遇到未知 SHA-256 则拒绝修改。
-2. 替换前先将生效 JAR 备份至 `/var/lib/waydroid/wsl-waydroid-acc/services.XXXXXXXX/before.jar`（实际路径以脚本输出为准）。
+2. 替换前先将生效 JAR 备份至 `/var/lib/waydroid-acc/backups/gpu-boot-warning/services.XXXXXXXX/before.jar`（实际路径以脚本输出为准）。
 3. 停止容器并确认根文件系统 overlay 已卸载后，在 `overlay_rw/system/system/framework/` 内执行原子替换。
 4. 重启后同时检查 `sys.boot_completed` 与容器内 `/system/framework/services.jar` 摘要。
 
@@ -60,17 +62,19 @@
 
 ## Verify, install and restore
 
-Run one command **from this directory in WSL**. The [installer](deploy.sh) requires `root` to mount `/var/lib/waydroid/images/system.img` read-only via EROFS loop, and assumes the Waydroid-ACC launcher and writable overlay are configured.
+Write operations require `sudo`. After the preview, enter `y` or `yes` at `Continue? [y/N]`. Output and errors stay visible in the terminal; the final line identifies the `deploy-*.log` beside the installer, following the result and exit code. No deployment log is created for a missing privilege, a cancelled run or a read-only check. For standalone use, copy `scripts/deploy-audit.py` beside the installer.
+
+Run one command **from the checkout root in WSL**. The [installer](deploy.sh) requires `root` to mount `/var/lib/waydroid/images/system.img` read-only via EROFS loop, and assumes the Waydroid-ACC launcher and writable overlay are configured.
 
 > [!WARNING]
 > **Save app state first**: replacing `services.jar` restarts the Waydroid container.
 
 | Action | Command | Effect |
 |---|---|---|
-| Verify only | `sudo bash deploy.sh verify` | Generates and checks both digests in temporary storage; leaves services and overlay untouched |
-| Install manually | `sudo bash deploy.sh install` | Reads the live JAR while Waydroid is running, backs it up, and writes the patched JAR |
-| Restore stock | `sudo bash deploy.sh restore` | Restores stock from the read-only image (also supports offline recovery if a recognized writable-layer JAR remains after boot failure) |
-| Generate file only | `python3 make_services_jar.py stock.jar patched.jar` | Python 3 without `root`; verifies input/output hashes and writes a new output file |
+| Verify only | `sudo bash misc/gpu-boot-warning/deploy.sh verify` | Generates and checks both digests in temporary storage; leaves services and overlay untouched |
+| Install manually | `sudo bash misc/gpu-boot-warning/deploy.sh install` | Reads the live JAR while Waydroid is running, backs it up, and writes the patched JAR |
+| Restore stock | `sudo bash misc/gpu-boot-warning/deploy.sh restore` | Restores stock from the read-only image (also supports offline recovery if a recognized writable-layer JAR remains after boot failure) |
+| Generate file only | `python3 misc/gpu-boot-warning/make_services_jar.py "/path/to/stock.jar" "/path/to/patched.jar"` | Python 3 without `root`; verifies input/output hashes and writes a new output file |
 
 ### Safety behavior
 

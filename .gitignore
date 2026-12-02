@@ -6,3 +6,5 @@ __pycache__/
 /prebuilts/kernelsu/release/.module.*/
 
 AGENTS.md
+# Per-run deployment transcripts beside installers.
+deploy-*-????????-??????-*.log

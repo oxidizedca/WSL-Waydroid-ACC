@@ -11,6 +11,14 @@ case $mode in
     restore) (( $# == 2 )) || { usage; exit 2; };;
     *) usage; exit 2;;
 esac
+# Run the mutating entry under the preview and file-report supervisor.
+if [[ $mode == install || $mode == restore ]]; then
+    entry=$(realpath -e -- "$0")
+    if [[ ${ACC_DEPLOY_AUDITOR:-} != "$PPID:$entry" ]]; then
+        audit="${entry%/*}/deploy-audit.py"
+        exec python3 -B "$audit" digitalis "$entry" "$mode" "$@"
+    fi
+fi
 die(){ echo "Digitalis: $*" >&2; exit 1; }
 umask 077
 tmp=$(mktemp -d)
@@ -36,7 +44,7 @@ if [[ $mode == verify ]]; then echo "Verified archive, 74 Digitalis payloads, 3 
 (( EUID == 0 )) || die "Run with sudo in the target WSL distro."
 base=/var/lib/waydroid
 lower=$base/overlay
-store=$base/digitalis-backups
+store=/var/lib/waydroid-acc/backups/digitalis
 ndk=libndk_translation.so
 dig=libberberis_arm64.so
 rc=system/etc/init/ndk_translation.rc

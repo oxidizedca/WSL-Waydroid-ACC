@@ -4,10 +4,19 @@ set -euo pipefail
 die(){ echo "Error: $*" >&2; exit 1; }
 [[ $# == 1 && $1 =~ ^(verify|install|restore)$ ]] || die "Usage: $0 verify|install|restore"
 action=$1
+# Run the mutating entry under the preview and file-report supervisor.
+if [[ $action != verify ]]; then
+    entry=$(realpath -e -- "$0")
+    if [[ ${ACC_DEPLOY_AUDITOR:-} != "$PPID:$entry" ]]; then
+        audit="${entry%/*}/deploy-audit.py"
+        [[ -f $audit ]] || audit="${entry%/*}/../../scripts/deploy-audit.py"
+        exec python3 -B "$audit" cursor "$entry" "$action" "$@"
+    fi
+fi
 here=$(cd -- "$(dirname -- "$0")" && pwd -P)
 base=/var/lib/waydroid
 target=$base/overlay_rw/system/system/lib64/libgui.so
-save=$base/wsl-waydroid-acc/cursor-rgba
+save=/var/lib/waydroid-acc/backups/cursor-rgba
 stock=e986596279e4259ad3ffbd74347cf403e4883f4faa4b52fa716fee416cad951a
 fixed=f0c7a5f08c2fc7b3f6ba728512463d575466e55cec8f3256f854992ab07ac58c
 hash(){ sha256sum < "$1" | cut -d' ' -f1; }

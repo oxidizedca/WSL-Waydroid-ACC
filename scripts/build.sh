@@ -176,20 +176,20 @@ png_vendor=$(mktemp -d "$work/.png.XXXXXXXX")
         -o "$out/waydroid-acc-png"
 )
 ANDROID_NDK_HOME=$(realpath "$ndk/../../../../..") bash "$root/scripts/components/build-dzn-hal.sh" "$mesa" "$out/android/vendor/lib64/hw"
-ACC_WORK="$work" JOBS="$jobs" bash "$root/scripts/components/build-dzn-icd.sh" "$out/android/vendor/lib64/acc-dzn"
+ACC_WORK="$work" JOBS="$jobs" bash "$root/scripts/components/build-dzn-icd.sh" "$out/android/vendor/lib64/waydroid-acc/vulkan"
 # Add the pinned image and host binaries, then verify them against their input manifest.
 tar --no-same-owner -xzf "$inputs/image-inputs.tar.gz" -C "$bundle"
 (cd "$bundle"; sha256sum --strict --quiet -c "$inputs/files.sha256")
 cp -a "$root/src/services" "$out/services"
 install -Dm755 "$root/src/android/ui/acc-systemui-hwui" "$out/android/system/bin/acc-systemui-hwui"
-install -m755 "$root/scripts/deploy.sh" "$bundle/deploy.sh"
+install -m755 "$root/scripts/"{deploy.sh,migrate-layout.py,deploy-audit.py} "$bundle/"
 install -m644 "$root/LICENSE" "$root/THIRD_PARTY_NOTICES.md" "$bundle/"
 cp -RP -- "$root/licenses" "$bundle/licenses"
 install -Dm644 "$root/vendor/libdeflate-COPYING" "$bundle/vendor/libdeflate-COPYING"
 for part in "$bundle/host" "$out" "$bundle/licenses"; do
     (cd "$part"; find . -type f ! -name SHA256SUMS -printf '%P\n' | LC_ALL=C sort | xargs -d '\n' sha256sum >SHA256SUMS)
 done
-(cd "$bundle"; sha256sum runtime/SHA256SUMS host/SHA256SUMS licenses/SHA256SUMS deploy.sh LICENSE THIRD_PARTY_NOTICES.md vendor/libdeflate-COPYING > SHA256SUMS)
+(cd "$bundle"; sha256sum runtime/SHA256SUMS host/SHA256SUMS licenses/SHA256SUMS deploy.sh migrate-layout.py deploy-audit.py LICENSE THIRD_PARTY_NOTICES.md vendor/libdeflate-COPYING > SHA256SUMS)
 echo '[5/6] Verifying payload and checking Waydroid test environment'
 bash "$bundle/deploy.sh" verify "$bundle"
 skip=
@@ -208,6 +208,11 @@ else
 fi
 if [[ -e $root/out/build ]]; then
     [[ -d $root/out/build && ! -L $root/out/build && -f $root/out/build/SHA256SUMS ]] || { echo 'Unexpected out/build; move it aside first.' >&2; exit 1; }
+    # Preserve the inode so an in-progress report survives replacement of the local build.
+    for report in "$root"/out/build/deploy-*-????????-??????-*.log; do
+        [[ -f $report && ! -L $report ]] || continue
+        ln -- "$report" "$bundle/${report##*/}" || { echo "Cannot retain deployment log: $report. Move it aside and rebuild." >&2; exit 1; }
+    done
     mv -T "$root/out/build" "$stage/previous"
 fi
 if ! mv -T "$bundle" "$root/out/build"; then

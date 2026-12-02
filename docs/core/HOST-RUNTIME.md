@@ -19,7 +19,7 @@ Android/Mesa 导出纹理，Weston 在 WSL 中导入。两端使用同一套句�
   - `waydroid-acc-weston.service`：运行加载定制模块的嵌套 Weston 14.0.2（`libweston-14.so.0`、`gl-renderer.so`、`wayland-backend.so`）。
   - `waydroid-acc-touch.service`：运行 `virtual-touch` 与 `waydroid-acc-touch-node`，按启动分辨率创建虚拟多点触屏并发布到容器。
 - **部署与启动（`deploy.sh` 与 `waydroid-acc-start`）**：
-  - 部署器先核对产物目录的校验清单和文件哈希，再将宿主库、二进制、systemd 模板与 Android overlay 逐文件安装到 `/usr/local/lib/wsl-waydroid-acc/` 及容器对应路径。
+  - 部署器先核对产物目录的校验清单和文件哈希，再将宿主库、二进制、systemd 模板与 Android overlay 逐文件安装到 `/var/lib/waydroid-acc/runtime/acc/` 及容器对应路径。
   - 部署器从参数指定目录（默认当前目录）读取同一套产物，识别原版或 ACC。宿主程序安装在 `releases/`，`current` 指向活动版本。原版和升级前的备份分别名为 `deploy.stock.*` 和 `deploy.acc.*`；轮换和恢复命令见[部署流程](../../README.md#3-部署流程)。
   - 部署成功后禁用 `waydroid-container.service` 开机自启，日常通过 `sudo waydroid-acc-start` 显式拉起容器与嵌套 Weston。
 
@@ -60,7 +60,7 @@ Exporters and importers must agree on handle formats and release semantics. The 
   - `waydroid-acc-weston.service`: runs nested Weston 14.0.2 with the modified `libweston-14.so.0`, `gl-renderer.so` and `wayland-backend.so`.
   - `waydroid-acc-touch.service`: runs `virtual-touch` and `waydroid-acc-touch-node` to create and publish the virtual multitouch node.
 - **Deployment and launch (`deploy.sh` & `waydroid-acc-start`)**:
-  - Checks payload manifests and installs host libraries, executables, rendered systemd units and Android overlays under `/usr/local/lib/wsl-waydroid-acc/` and the container paths.
+  - Checks payload manifests and installs host libraries, executables, rendered systemd units and Android overlays under `/var/lib/waydroid-acc/runtime/acc/` and the container paths.
   - The installer reads one artifact directory (default: current directory), detects stock or ACC and installs the host runtime under `releases/` with a `current` link. Stock and pre-upgrade snapshots use `deploy.stock.*` and `deploy.acc.*`; see [retention and restore](../../README.en.md#3-deployment).
   - Disables automatic `waydroid-container.service` boot startup so sessions launch explicitly via `sudo waydroid-acc-start`.
 

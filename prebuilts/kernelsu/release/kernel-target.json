@@ -1,0 +1,7 @@
+{
+  "arch": "x86_64",
+  "release": "7.3.4-microsoft-standard-WSL2",
+  "build_id": "c5351b2934ad51292a6fae90950a77a1552b2e54",
+  "module_sha256": "c573b758244cc32ab57f4173457303d612824ce9596666e1c8bebbd6ed4f2e02",
+  "modpost_mode": "permissive"
+}

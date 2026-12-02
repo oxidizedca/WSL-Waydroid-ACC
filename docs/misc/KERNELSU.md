@@ -4,7 +4,7 @@
 
 ## 上游基准
 
-基于 KernelSU `4e752f94`，目标内核为本项目参考的 WSL2 内核 `7.2.8-microsoft-standard-WSL2`。匹配内核的 GNU Build ID 与发布件校验见子项目详细说明。
+基于 KernelSU `4e752f94`。随附模块的目标内核见[构建目标记录](../../prebuilts/kernelsu/release/kernel-target.json)；源码构建通过 `KDIR` 选择目标 x86_64 内核。部署时核对该模块记录的内核版本与 GNU build ID。
 
 ## 修改原因
 
@@ -37,7 +37,7 @@ Waydroid 容器与 WSL2 宿主共用同一个 Linux 内核，因此**无法通�
 
 ## Upstream baseline
 
-Targets KernelSU `4e752f94` on the reference `7.2.8-microsoft-standard-WSL2` kernel. Exact build IDs and release hashes are listed in the detailed deployment guide.
+Based on KernelSU `4e752f94`. The shipped module targets the kernel identified in the [build record](../../prebuilts/kernelsu/release/kernel-target.json); source builds select their x86_64 kernel with `KDIR`. Deployment checks the kernel release and GNU build ID recorded for the module.
 
 ## Why change it?
 

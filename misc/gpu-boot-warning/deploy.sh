@@ -8,6 +8,15 @@ case ${1:-} in
     verify|install|restore) [[ $# == 1 ]] || { usage >&2; exit 2; }; action=$1 ;;
     *) usage >&2; exit 2 ;;
 esac
+# Run the mutating entry under the preview and file-report supervisor.
+if [[ $action != verify ]]; then
+    entry=$(realpath -e -- "$0")
+    if [[ ${ACC_DEPLOY_AUDITOR:-} != "$PPID:$entry" ]]; then
+        audit="${entry%/*}/deploy-audit.py"
+        [[ -f $audit ]] || audit="${entry%/*}/../../scripts/deploy-audit.py"
+        exec python3 -B "$audit" gpu-warning "$entry" "$action" "$@"
+    fi
+fi
 (( EUID == 0 )) || die "Run in WSL as root."
 here=$(cd -P -- "$(dirname -- "$0")" && pwd)
 base=/var/lib/waydroid
@@ -78,7 +87,7 @@ if [[ -f $cfg ]]; then
     case ${mode:-free} in fix|ratio) args+=(-w "$mode");; free) :;; *) die "Unexpected window mode.";; esac
     case ${mouse:-pointer} in pointer|touch) args+=(-m "${mouse:-pointer}");; *) die "Unexpected mouse mode.";; esac
 fi
-store=$base/wsl-waydroid-acc
+store=/var/lib/waydroid-acc/backups/gpu-boot-warning
 backup=$(mktemp -d "$store/services.XXXXXXXX")
 cp --preserve=all -- "$effective" "$backup/before.jar"
 [[ $(hash "$backup/before.jar") == "$current" ]] || die "Backup verification failed."

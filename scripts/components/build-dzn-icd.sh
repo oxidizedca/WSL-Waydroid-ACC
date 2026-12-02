@@ -2,7 +2,7 @@
 # Native x86_64 Dozen ICD, loaded by the Android HAL through the glibc bridge.
 set -euo pipefail
 root=$(cd -P "$(dirname "$0")/../.." && pwd); patches="$root/src/mesa/dzn/patches"
-out=$(realpath -m "${1:-$root/out/build/android/vendor/lib64/acc-dzn}")
+out=$(realpath -m "${1:-$root/out/build/android/vendor/lib64/waydroid-acc/vulkan}")
 work=$(realpath -m "${ACC_WORK:-${XDG_CACHE_HOME:-$HOME/.cache}/wsl-waydroid-acc/$(printf %s "$root"|sha256sum|cut -c1-12)}")
 mkdir -p "$out" "$work"; exec 7>"$work/icd.lock"; flock 7
 archive="$root/vendor/mesa-26.3.0.tar.xz"

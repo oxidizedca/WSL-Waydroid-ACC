@@ -17,16 +17,18 @@
 > [!CAUTION]
 > **`system.img` 里的原始 `libgui` 与当前 overlay 原件不同**，切勿直接用镜像文件替代备份。
 
-在 WSL 本目录下执行（需要 Python 3 和 `binutils`；请先保存应用进度，脚本仅在容器停止且 overlay 已卸载时写入，且不保存启动参数）：
+写入操作需要 `sudo`。脚本先预览修改范围；在 `Continue? [y/N]` 输入 `y` 或 `yes` 后才开始。终端实时显示输出和错误，结束时打印结果、退出码和脚本旁的 `deploy-*.log` 路径。权限不足、取消或只读检查均不创建部署日志。 单独复制此目录时，把 `scripts/deploy-audit.py` 一起复制到部署脚本旁。
+
+从 WSL 中的仓库根目录执行（需要 Python 3 和 `binutils`；请先保存应用进度，脚本仅在容器停止且 overlay 已卸载时写入，且不保存启动参数）：
 
 ```bash
-sudo bash deploy.sh verify
+sudo bash misc/cursor-rgba/deploy.sh verify
 sudo systemctl stop waydroid-container.service
-sudo bash deploy.sh install       # 如需恢复原文件则改用 restore
+sudo bash misc/cursor-rgba/deploy.sh install       # 如需恢复原文件则改用 restore
 sudo waydroid-acc-start           # 如有自定义窗口/鼠标参数，沿用平时的参数
 ```
 
-- **持久化与备份**：修改写入 Waydroid 可写系统层，容器重启后依然生效，不依赖源码仓库、启动挂载或 KernelSU；安装前原文件备份至 `/var/lib/waydroid/wsl-waydroid-acc/cursor-rgba/original.so`。
+- **持久化与备份**：修改写入 Waydroid 可写系统层，容器重启后依然生效，不依赖源码仓库、启动挂载或 KernelSU；安装前原文件备份至 `/var/lib/waydroid-acc/backups/cursor-rgba/original.so`。
 - **升级注意**：升级系统镜像或替换 `libgui` 前请先运行 `restore` 并重新评估；遇到未知哈希时脚本会拒绝写入。实机验收与其他格式限制见 [VULKAN.md](../../docs/core/VULKAN.md) 与 [SYSTEM-RENDERING.md](../../docs/core/SYSTEM-RENDERING.md)。
 
 ---
@@ -50,13 +52,15 @@ The [generator](make_libgui.py) locates the exported symbol in the exact known o
 > [!CAUTION]
 > The pre-fix file in `overlay` differs from the raw `libgui` inside `system.img`; always restore from the backup (`restore`), never from `system.img`.
 
-Run in WSL from this directory (requires Python 3 and `binutils`; save app state before stopping the container, and pass your usual launcher flags):
+Write operations require `sudo`. After the preview, enter `y` or `yes` at `Continue? [y/N]`. Output and errors stay visible in the terminal; the final line identifies the `deploy-*.log` beside the installer, following the result and exit code. No deployment log is created for a missing privilege, a cancelled run or a read-only check. For standalone use, copy `scripts/deploy-audit.py` beside the installer.
+
+Run in WSL from the checkout root (requires Python 3 and `binutils`; save app state before stopping the container, and pass your usual launcher flags):
 
 ```bash
-sudo bash deploy.sh verify
+sudo bash misc/cursor-rgba/deploy.sh verify
 sudo systemctl stop waydroid-container.service
-sudo bash deploy.sh install       # use restore instead of install to revert
+sudo bash misc/cursor-rgba/deploy.sh install       # use restore instead of install to revert
 sudo waydroid-acc-start           # include your usual -w / -r / -m options if any
 ```
 
-The fix persists in Waydroid’s writable overlay (backed up to `/var/lib/waydroid/wsl-waydroid-acc/cursor-rgba/original.so`). Restore before upgrading the system image.
+The fix persists in Waydroid’s writable overlay (backed up to `/var/lib/waydroid-acc/backups/cursor-rgba/original.so`). Restore before upgrading the system image.

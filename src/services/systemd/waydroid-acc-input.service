@@ -5,11 +5,11 @@ After=local-fs.target
 NotifyAccess=main
 FileDescriptorStoreMax=80
 User=@ACC_SESSION_USER@
-Environment=LD_LIBRARY_PATH=/usr/local/lib/wsl-waydroid-acc/current/host/egl:/usr/lib/wsl/lib
+Environment=LD_LIBRARY_PATH=/var/lib/waydroid-acc/runtime/acc/current/host/egl:/usr/lib/wsl/lib
 Environment=GALLIUM_DRIVER=d3d12
 Environment=MESA_LOADER_DRIVER_OVERRIDE=d3d12
-Environment=LIBGL_DRIVERS_PATH=/usr/local/lib/wsl-waydroid-acc/current/host/gallium/targets/dri
-ExecStart=/usr/local/lib/wsl-waydroid-acc/current/bin/input-broker "${HOME}/.local/share/waydroid/data/local/tmp/waydroid-acc/input" "${HOME}/.local/share/waydroid/data/system/packages.list"
+Environment=LIBGL_DRIVERS_PATH=/var/lib/waydroid-acc/runtime/acc/current/host/gallium/targets/dri
+ExecStart=/var/lib/waydroid-acc/runtime/acc/current/bin/input-broker "${HOME}/.local/share/waydroid/data/local/tmp/waydroid-acc/input" "${HOME}/.local/share/waydroid/data/system/packages.list"
 Restart=on-failure
 RestartSec=0.2
 [Install]

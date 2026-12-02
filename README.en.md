@@ -35,6 +35,8 @@ Download the **ACC runtime** from [GitHub Releases](https://github.com/oxidizedc
 ```text
 .
 ├── deploy.sh                  # Verify, install, upgrade or restore
+├── deploy-audit.py            # Confirmation and file change reports
+├── migrate-layout.py          # Migrate a legacy installation
 ├── SHA256SUMS                 # Installer, top-level notices, libdeflate COPYING and three submanifests
 ├── LICENSE                    # Project license
 ├── THIRD_PARTY_NOTICES.md     # Component copyright, license and NOTICE index
@@ -110,20 +112,41 @@ sudo bash deploy.sh
 
 The installer backs up the files and configuration it replaces. For stock Waydroid it generates the base HWC from the matching images and connects the host driver libraries. A complete ACC installation is upgraded without downloading or reinitializing images. Incomplete installation markers or unknown conflicting files stop deployment. The installer then checks drivers, system properties, services, device nodes and sockets. For later sessions use [`sudo waydroid-acc-start`](#4-launcher).
 
-**Retention and restore:** The backup name identifies **what it restores**. An installation from stock creates `deploy.stock.<8 random characters>` to restore stock Waydroid. An upgrade from ACC creates `deploy.acc.<8 random characters>` to restore the pre-upgrade ACC installation. After a verified upgrade, the installer keeps the stock backup, the latest pre-upgrade backup, and only the active and previous host releases. Legacy `deploy.<8 random characters>` backups still work at their original paths; their type is determined from the saved files.
+**What you see when a command writes files**
+
+- Install, restore and layout migration (`apply`) require WSL root. Without it the script prints the error and the corresponding `sudo` command in the terminal, before creating a log. With root it lists the managed directories and system entry points, then asks `Continue? [y/N]`. Only `y` or `yes` proceeds; Enter or end of input cancels without creating a log.
+- After confirmation, stdout and stderr remain visible in the terminal. At the end the script prints `SUCCESS` or `FAILED`, the exit code and the log path. If the installer succeeded but the final report failed, inspect the log before repeating the install.
+- A unique `deploy-<component>-<time>-<random>.log` is written **beside the invoked installer**. It records output, exit status and the changes remaining in managed paths, including additions, removals, permissions, link targets and file hashes. Read-only commands such as `verify`, `plan` and `restore-check` neither prompt nor create a deployment log. Local rebuilds keep existing logs in `out/build/`; omit them from Releases.
+
+**Installed layout:** WSL stores runtime files, component backups and Weston/session logs under `/var/lib/waydroid-acc/{runtime,backups,logs}/`. Android loads its private drivers from `/vendor/lib64/waydroid-acc/{gles,vulkan}/`; sockets and writable caches use `/data/local/tmp/waydroid-acc/`. Systemd units and Android HAL entry points remain at their platform discovery paths.
+
+To upgrade a legacy layout, run the following from the extracted runtime package as the regular Waydroid session user; `sudo` elevates only the individual commands. Preview the moves first. Save work, stop the container and graphics services, apply the migration, then deploy the new runtime package as above. Pre-migration snapshots retain their referenced releases; use the **new** installer to restore them.
 
 ```bash
-sudo bash deploy.sh restore "/path/to/backup"
+sudo python3 ./migrate-layout.py plan --user "$(id -un)"
+sudo systemctl stop waydroid-acc-touch waydroid-container waydroid-acc-input waydroid-acc-consumer waydroid-acc-weston
+sudo python3 ./migrate-layout.py apply --user "$(id -un)"
+```
+
+**Retention and restore:** The backup name identifies **what it restores**. An installation from stock creates `deploy.stock.<8 random characters>` to restore stock Waydroid. An upgrade from ACC creates `deploy.acc.<8 random characters>` to restore the pre-upgrade ACC installation. After a verified upgrade, the installer keeps the stock backup, the latest pre-upgrade backup, and only the active and previous host releases. Legacy `deploy.<8 random characters>` backups still work at their original paths; their type is determined from the saved files.
+
+Replace the example directory in **both** commands with the exact backup path printed at install time. The first command only checks it; the second restores it.
+
+```bash
+sudo bash ./deploy.sh restore-check "/var/lib/waydroid-acc/backups/acc/deploy.stock.XXXXXXXX"
+sudo bash ./deploy.sh restore "/var/lib/waydroid-acc/backups/acc/deploy.stock.XXXXXXXX"
 ```
 
 A successful restore leaves the graphical session stopped and removes the consumed backup, obsolete upgrade snapshots, and unreferenced managed releases. Restoring the previous ACC version preserves the stock backup. A failed restore does not rotate backups. If a backup is incomplete or fails verification, the installer reports it for manual inspection.
 
-| Situation | Setting |
+For overrides that the installer reads from the environment, pass the value **on that command only**. Run these examples from the extracted runtime directory and replace the example values. For the last three rows, omit `plan` to install with the same selection.
+
+| Situation | Command |
 | --- | --- |
-| Check images in another directory offline | Only `stock-check` accepts `ACC_IMAGES_DIR=/path/to/images`; installation always uses the target's `waydroid.cfg`. |
-| Install from a root shell | Use `sudo env ACC_SESSION_USER=username bash …` for both `plan` and `sudo bash deploy.sh`. Select the non-root user who completed the first stock boot. |
-| Multiple AMD driver directories | Set `ACC_AMD_UMD_DIR` to the directory under `/usr/lib/wsl/drivers/` containing both `amdxc64.so` and `libamdenc64.so`. Pass it through `sudo env` when using sudo. |
-| Multiple VKMS devices | Pass `sudo env ACC_VKMS_CARD=/dev/dri/cardN …` for preflight and installation. The installer still checks the device identity. |
+| Offline check of images in another directory | `ACC_IMAGES_DIR="/path/to/images" bash ./deploy.sh stock-check`. Installation uses the image path in the target’s `waydroid.cfg`. |
+| Already in a WSL root shell | `ACC_SESSION_USER="username" bash ./deploy.sh plan`. Specify the non-root user who completed the first stock boot. |
+| Multiple AMD driver directories | `sudo env ACC_AMD_UMD_DIR="/usr/lib/wsl/drivers/driver-folder/umd-folder" bash ./deploy.sh plan`. Use the candidate directory containing both `amdxc64.so` and `libamdenc64.so`. |
+| Multiple VKMS devices | `sudo env ACC_VKMS_CARD=/dev/dri/cardN bash ./deploy.sh plan`. Replace `cardN` with the selected node; the installer verifies its identity. |
 
 ### How the installer connects the stock images and WSL drivers
 
@@ -131,7 +154,7 @@ A successful restore leaves the graphical session stopped and removes the consum
 | --- | --- |
 | HWC base | Read `/lib64/hw/hwcomposer.waydroid.so` from the stock vendor image with `debugfs`. After verifying the hash and instruction, change `mov eax,3` to `mov eax,1` at file offset `0x406ad` (the changed byte is at `0x406ae`). This selects the gralloc branch matching minigbm metadata. GNU `objcopy` rewrites non-loadable ELF metadata without changing the SONAME. The resulting `/vendor/lib64/hw/hwcomposer.vendor-base.so` must hash to `942fad47d8372ea1eb6873a8ccad0954d91592b0fc6137d8eff2f638043f1a29`. |
 | Allocator and stock GLES | Install stock `gralloc.minigbm.so` as `gralloc.default.so`, adjust the paired mapper's gralloc name selection and verify the generated hash. Extract the three original ANGLE libraries read-only from EROFS with `dump.erofs`. Their `*_orig.so` aliases preserve the stock entry points while the normal names load the packaged wrappers. |
-| WSL userspace | Copy `libdxcore.so`, `libd3d12.so` and `libd3d12core.so` from `/usr/lib/wsl/lib/`, the selected AMD user-mode driver and the Ubuntu dependencies into both loader trees: `/data/local/tmp/` for GLES and `/vendor/lib64/acc-dzn/` for Vulkan, including their `mesa/` and `wsl_drivers/` directories. GLES also gets EGL, Gallium and DRI aliases. Private driver libraries come from the target host at install time. Refresh the guest copies when the Windows driver changes. |
+| WSL userspace | Copy `libdxcore.so`, `libd3d12.so` and `libd3d12core.so` from `/usr/lib/wsl/lib/`, the selected AMD user-mode driver and the Ubuntu dependencies into both loader trees: `/vendor/lib64/waydroid-acc/gles/` for GLES and `/vendor/lib64/waydroid-acc/vulkan/` for Vulkan, including their `mesa/` and `wsl_drivers/` directories. GLES also gets EGL, Gallium and DRI aliases. Private driver libraries come from the target host at install time. Refresh the guest copies when the Windows driver changes. |
 | Devices and selectors | Preserve existing LXC bindings, adding only missing nodes: `/dev/dxg` for GPU access and the selected VKMS card for Android display allocation. An existing bind of `/dev/dri` already covers the card. The installer sets `ro.hardware.egl=angle`, `ro.hardware.vulkan=pastel`, `ro.hardware.gralloc=default` and `gralloc.gbm.device` to the detected card. Recheck the node and driver copies after changing images, devices or LXC configuration. |
 
 [Image bootstrap](src/services/stock-bootstrap.py) · [Installer and runtime checks](scripts/deploy.sh). After changing the Windows GPU driver, check the driver copies in both guest loader trees and test the applications that use them.
@@ -180,7 +203,7 @@ The table identifies the host, container image, rendering backend and ARM64 comp
 | GPU / Windows driver | AMD Radeon RX 7900 XTX, display driver `32.0.32029.2010` |
 | WSL / WSLg | WSL `3.0.5.0`, distribution in WSL 2 mode; WSLg `1.0.79` |
 | WSL distribution | Ubuntu `26.04.1 LTS` (Resolute Raccoon), x86_64 |
-| WSL kernel | `uname -r`: `7.2.8-microsoft-standard-WSL2`, selected in `.wslconfig`; the bundled kernel reported by `wsl --version` was `6.18.58.1-1` |
+| WSL kernel | Current `uname -r`: `7.3.4-microsoft-standard-WSL2`; `.wslconfig` selects the matching [kernel and modules disk](prebuilts/kernel/README.md#english); the bundled kernel reported by `wsl --version` was `6.18.58.1-1` |
 | Waydroid | `1.6.3`, container vendor type `MAINLINE` |
 | Waydroid image | Android 16, LineageOS 23.2, `ro.lineage.version=23.2-20260717-UNOFFICIAL-WayDroidATV-waydroid_x86_64`. OTA channel `a16-qpr2`, `GAPPS` system image, security patch `2026-07-01` |
 | GLES configuration in the game benchmark | SurfaceFlinger reported `D3D12 (AMD Radeon RX 7900 XTX)`, OpenGL ES 3.1, Mesa 26.0.8. Nested Weston 14.0.2. |
@@ -188,7 +211,7 @@ The table identifies the host, container image, rendering backend and ARM64 comp
 
 ### Performance
 
-Each game was sampled for 120 s at 0.5 s intervals. Android reported a physical output of 1920×1080; each run contributed about 119.5 s of valid foreground game-layer data.
+These measurements were taken on kernel `7.2.8-microsoft-standard-WSL2`. Each game was sampled for 120 s at 0.5 s intervals. Android reported a physical output of 1920×1080; each run contributed about 119.5 s of valid foreground game-layer data.
 
 | Game (versionCode) | Average FPS | 1% low FPS | Mean WSL CPU | Waydroid working set, mean / peak (GiB) |
 |---|---:|---:|---:|---:|
@@ -247,7 +270,7 @@ Blue Archive includes loading into battle: the two single-digit sampling windows
 
 **Runtime versions.** Waydroid container manager `1.6.3` corresponds to `5b7e2e71be3f6bfaaaab3b461251dacaf1ce4991`. The graphics adapter loads `hwcomposer.vendor-base.so` generated from the stock vendor HWC at runtime. Its exact source commit is unknown; deployment pins the binary by SHA-256: `942fad47d8372ea1eb6873a8ccad0954d91592b0fc6137d8eff2f638043f1a29`. See [Test environment](#test-environment) for the full LineageOS image ID. [Waydroid commit](https://github.com/waydroid/waydroid/commit/5b7e2e71be3f6bfaaaab3b461251dacaf1ce4991) · [HAL loading](src/acc/adapter.c) · [Deployment checks](scripts/deploy.sh)
 
-The reference WSL kernel uses `ZoeHao2026/wsl-kernel-7.2.8` at `53bb4a4b310111d020155333d1a378cbc80af869`. It is based on Linux stable `v7.2.8`, with Microsoft WSL changes ported from `linux-msft-wsl-6.18.40.1` (`14794180686c2fb6307fbe359c359bec765249f3`). [Kernel port and versions](https://github.com/ZoeHao2026/wsl-kernel-7.2.8/tree/53bb4a4b310111d020155333d1a378cbc80af869) · [Microsoft WSL kernel commit](https://github.com/microsoft/WSL2-Linux-Kernel/commit/14794180686c2fb6307fbe359c359bec765249f3)
+The reference WSL kernel uses `ZoeHao2026/wsl-kernel-7.2.8` at tag `v7.3.4-wsl-kernel.2`, checkout `d090400775412415b0fbcd02433519b88321fff9`. It is based on Linux stable `v7.3.4`, with Microsoft WSL changes ported from `linux-msft-wsl-6.18.58.1` (`a989171929bed4ea681be8d77333845ce1c1732a`). [Kernel port and versions](https://github.com/ZoeHao2026/wsl-kernel-7.2.8/tree/d090400775412415b0fbcd02433519b88321fff9) · [Microsoft WSL kernel commit](https://github.com/microsoft/WSL2-Linux-Kernel/commit/a989171929bed4ea681be8d77333845ce1c1732a)
 
 ### 6.1 WSL kernel and devices
 
@@ -301,11 +324,11 @@ JOBS=4 bash scripts/build.sh
 2. It reads [toolchains/source.txt](toolchains/source.txt), downloads Linux x86_64 NDK r27c and glslang, verifies SHA-256 and extracts into `toolchains/installed/`. Usable installations are reused; downloaded archives are cached in `toolchains/.downloads/`. No sdkmanager setup is needed. On a case-sensitive filesystem the NDK is extracted directly there. On a case-insensitive Windows mount, its Linux headers would collide; the same `toolchains/installed/` entry links to a checkout-specific native WSL cache instead.
 3. **`out/build/`** is the deployable output. Its `runtime/` holds the rebuilt drivers, Weston modules, host tools and service templates. The independent host EGL/Gallium pair in `host/` and the three image-specific platform binaries (SurfaceFlinger, libgui and private HWUI) come from [five pinned integration inputs](prebuilts/acc/waydroid-x86_64-qpr2/). The build checks each extracted file against the manifest. See [platform builds](docs/core/RELEASE.md#english) to rebuild platform components separately.
 4. Artifact integrity is always checked. A matching, running Waydroid with WSLg and D3D12 also gets the [offscreen shared-texture pixel check](src/tools/check-shared-texture.c). Unsupported environments report a skip; a failed test aborts before deployment.
-5. An interactive terminal asks whether to deploy. Only `y` or `yes` invokes the installer with sudo and the absolute output path. Enter, non-interactive input and `--no-deploy` all leave the system unchanged.
+5. An interactive terminal asks whether to deploy. Only `y` or `yes` invokes the installer with sudo and the absolute output path. The installer then shows the affected paths and asks for its own confirmation before writing. Enter, non-interactive input and `--no-deploy` all leave the system unchanged.
 
 ### 6.4 Deploy local build output
 
-The Release and local build use [one installer](scripts/deploy.sh). From the source root, pass the artifact directory explicitly, or run the bundled copy from inside it:
+The Release and local build use [one installer](scripts/deploy.sh). The artifact directory defaults to the **working directory**, not the script directory. From the checkout root, pass `out/build` explicitly:
 
 ```bash
 bash scripts/deploy.sh verify out/build       # artifact integrity only
@@ -323,8 +346,8 @@ Copy the complete `out/build/` directory to the target WSL distribution. The ins
 ```bash
 sudo journalctl -b -n 100 --no-pager -u waydroid-container -u waydroid-acc-weston \
     -u waydroid-acc-input -u waydroid-acc-consumer -u waydroid-acc-touch
-tail -n 100 /tmp/wd-nested/weston.log      # Nested Weston: backend, renderer and window
-tail -n 100 /tmp/wd-nested/wd_session.log  # User session started by waydroid-acc-start
+tail -n 100 /var/lib/waydroid-acc/logs/weston/weston.log      # Nested Weston: backend, renderer and window
+tail -n 100 /var/lib/waydroid-acc/logs/weston/wd_session.log  # User session started by waydroid-acc-start
 sudo waydroid log -n 100                   # Waydroid's management log
 ```
 

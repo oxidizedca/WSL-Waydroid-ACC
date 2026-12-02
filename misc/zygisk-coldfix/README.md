@@ -60,32 +60,34 @@ Waydroid 冷启动（sudo waydroid-acc-start）后，已启用的 Zygisk Next �
 
 ### 3.2 系统层面修改（由 install.sh 部署）
 
-- /usr/local/lib/waydroid-kernelsu/ksud-coldfix：上面这份修复版 ksud 的副本。
-- /usr/local/lib/waydroid-kernelsu/apply-ksud-fix.sh：把修复版写回 当前容器的 Android 数据目录下的 `adb/ksud`（即容器内 /data/adb/ksud）。
+- /var/lib/waydroid-acc/runtime/kernelsu/ksud-coldfix：上面这份修复版 ksud 的副本。
+- /var/lib/waydroid-acc/runtime/kernelsu/apply-ksud-fix.sh：把修复版写回 当前容器的 Android 数据目录下的 `adb/ksud`（即容器内 /data/adb/ksud）。
 - /etc/systemd/system/waydroid-container.service.d/10-ksud-coldfix.conf：给 waydroid-container.service 增加
   [Service]
-  ExecStartPre=/usr/local/lib/waydroid-kernelsu/apply-ksud-fix.sh
+  ExecStartPre=/var/lib/waydroid-acc/runtime/kernelsu/apply-ksud-fix.sh
   作用：每次容器启动前自动重放修复版 ksud，抵消 Manager 重装 APK 的覆盖。
-- 原 ksud 备份：install 首次运行会把安装前的 /data/adb/ksud 复制到 /usr/local/lib/waydroid-kernelsu/ksud-orig.bak，后续安装沿用这份备份。uninstall 用它恢复。
+- 原 ksud 备份：install 首次运行会把安装前的 /data/adb/ksud 复制到 /var/lib/waydroid-acc/backups/kernelsu-coldfix/ksud-orig.bak，后续安装沿用这份备份。uninstall 用它恢复。
 - 首次部署时清理 zygisk 失败标记：删除 /data/adb/modules/zygisksu/disable 和 /data/adb/zygisksu/.injecting、.abort_msg。
 
 不改动：kernelsu.ko、Manager APK、任何模块文件；除上述 drop-in 外不改 systemd 主服务。
 
 ## 4. 脚本用法
 
-安装、卸载和启动钩子从 Waydroid 的 `/var/lib/waydroid/lxc/waydroid/config_session` 解析实际挂入 Android `/data` 的宿主路径。安装时将其与备份绑定在 `/usr/local/lib/waydroid-kernelsu/data-root`，不使用调用者的 HOME。没有唯一挂载或路径改变时，启动钩子跳过维护；安装或恢复拒绝使用其他数据目录的备份。
+安装、卸载和启动钩子从 Waydroid 的 `/var/lib/waydroid/lxc/waydroid/config_session` 解析实际挂入 Android `/data` 的宿主路径。安装时将其与备份绑定在 `/var/lib/waydroid-acc/runtime/kernelsu/data-root`，不使用调用者的 HOME。没有唯一挂载或路径改变时，启动钩子跳过维护；安装或恢复拒绝使用其他数据目录的备份。
 
-旧版本的 `ksud-orig.bak` 可能没有配套的 `data-root`。若仍保留旧脚本，宜先按原配置卸载并归档这份备份。也可用 `sudo sh session-data.sh` 只读查看候选数据目录，**人工确认旧备份确实来自该目录后**，才将这个规范绝对路径作为单行写入上述 root 所有的 `data-root`。无法确认时保留备份，不将其用于另一实例。
+旧版本的 `ksud-orig.bak` 可能没有配套的 `data-root`。若仍保留旧脚本，宜先按原配置卸载并归档这份备份。也可用 `sudo sh misc/zygisk-coldfix/session-data.sh` 只读查看候选数据目录，**人工确认旧备份确实来自该目录后**，才将这个规范绝对路径作为单行写入上述 root 所有的 `data-root`。无法确认时保留备份，不将其用于另一实例。
 
-所有脚本都需要 root（用 sudo 运行）。
+写入操作需要 `sudo`。脚本先预览修改范围；在 `Continue? [y/N]` 输入 `y` 或 `yes` 后才开始。终端实时显示输出和错误，结束时打印结果、退出码和脚本旁的 `deploy-*.log` 路径。权限不足、取消或只读检查均不创建部署日志。
+
+下列命令从 WSL 中的仓库根目录执行。
 
 ### install.sh —— 安装
 
-    sudo bash install.sh
+    sudo bash misc/zygisk-coldfix/install.sh
 
 依次执行：
-1. 首次安装：把安装前的 /data/adb/ksud 备份到 /usr/local/lib/waydroid-kernelsu/ksud-orig.bak（备份已存在则跳过，不覆盖）
-2. 复制 ksud、apply-ksud-fix.sh 到 /usr/local/lib/waydroid-kernelsu/
+1. 首次安装：把安装前的 /data/adb/ksud 备份到 /var/lib/waydroid-acc/backups/kernelsu-coldfix/ksud-orig.bak（备份已存在则跳过，不覆盖）
+2. 复制 ksud、apply-ksud-fix.sh 到 /var/lib/waydroid-acc/runtime/kernelsu/
 3. 复制 10-ksud-coldfix.conf 到 /etc/systemd/system/waydroid-container.service.d/
 4. systemctl daemon-reload
 5. 立即执行一次 apply-ksud-fix.sh（把修复版写回 /data/adb/ksud）
@@ -96,16 +98,16 @@ Waydroid 冷启动（sudo waydroid-acc-start）后，已启用的 Zygisk Next �
 
 ### uninstall.sh —— 卸载 / 回退
 
-    sudo bash uninstall.sh
+    sudo bash misc/zygisk-coldfix/uninstall.sh
 
 依次执行：
 1. 删除 drop-in 并 systemctl daemon-reload
-2. 删除 /usr/local/lib/waydroid-kernelsu/{ksud-coldfix,apply-ksud-fix.sh}
+2. 删除 /var/lib/waydroid-acc/runtime/kernelsu/{ksud-coldfix,apply-ksud-fix.sh}
 3. 若存在安装时备份的 ksud-orig.bak，则用它恢复 /data/adb/ksud；否则给出警告、不改动 /data/adb/ksud
 
 ### verify.sh —— 冷启动后验证
 
-    sudo bash verify.sh
+    sudo bash misc/zygisk-coldfix/verify.sh
 
 输出 boot_completed、zygote/zygote_secondary 状态、zn-daemon 的 pid、ksu_daemon 内的进程列表、以及 znctl status。
 通过判据：zygote_states:2、inject_state:1、modules_with_issue:0，ksu_daemon 内有进程，zn-daemon 的 pid 非空。

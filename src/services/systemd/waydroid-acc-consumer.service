@@ -3,11 +3,11 @@ Description=Waydroid shared texture consumer
 After=local-fs.target
 [Service]
 User=@ACC_SESSION_USER@
-Environment=LD_LIBRARY_PATH=/usr/local/lib/wsl-waydroid-acc/current/host/egl:/usr/lib/wsl/lib
+Environment=LD_LIBRARY_PATH=/var/lib/waydroid-acc/runtime/acc/current/host/egl:/usr/lib/wsl/lib
 Environment=GALLIUM_DRIVER=d3d12
 Environment=MESA_LOADER_DRIVER_OVERRIDE=d3d12
-Environment=LIBGL_DRIVERS_PATH=/usr/local/lib/wsl-waydroid-acc/current/host/gallium/targets/dri
-ExecStart=/usr/local/lib/wsl-waydroid-acc/current/bin/texture-consumer "${HOME}/.local/share/waydroid/data/local/tmp/waydroid-acc/frames" 1000 @ACC_SYSTEMUI_UID@ @ACC_LAUNCHER_UID@
+Environment=LIBGL_DRIVERS_PATH=/var/lib/waydroid-acc/runtime/acc/current/host/gallium/targets/dri
+ExecStart=/var/lib/waydroid-acc/runtime/acc/current/bin/texture-consumer "${HOME}/.local/share/waydroid/data/local/tmp/waydroid-acc/frames" 1000 @ACC_SYSTEMUI_UID@ @ACC_LAUNCHER_UID@
 Restart=on-failure
 RestartSec=2
 [Install]

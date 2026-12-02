@@ -5,7 +5,7 @@ set -euo pipefail
 r=$(cd -P "$(dirname "$0")/../.." && pwd)
 mesa=$(realpath "$1"); d="$r/src/mesa/dzn"
 out=$(realpath -m "${2:-$r/out/build/android/vendor/lib64/hw}")
-icd=/vendor/lib64/acc-dzn/libvulkan_dzn.so
+icd=/vendor/lib64/waydroid-acc/vulkan/libvulkan_dzn.so
 ndk=$(realpath -e -- "${ANDROID_NDK_HOME:?Set ANDROID_NDK_HOME to NDK r27c}")
 if [[ -n ${GLSLANG:-} ]]; then shader=$(command -v -- "$GLSLANG") || { echo "GLSLANG executable not found: $GLSLANG" >&2; exit 2; }
 else shader=$(command -v glslang || command -v glslangValidator || { echo 'Install glslang or set GLSLANG to its executable.' >&2; exit 1; }); fi
@@ -25,8 +25,8 @@ for unit in makecontext.c state.c switch.S; do
 done
 flags=(-O1 -g -fPIC -I "$r/src/include/android_stub")
 # The system HAL loads its guest libraries from the read-only vendor image.
-if [[ $icd == /vendor/lib64/acc-dzn/libvulkan_dzn.so ]]; then
-    flags+=(-DACC_DZN_SYSTEM '-DACC_GUEST_RUNTIME="/vendor/lib64/acc-dzn"')
+if [[ $icd == /vendor/lib64/waydroid-acc/vulkan/libvulkan_dzn.so ]]; then
+    flags+=(-DACC_DZN_SYSTEM '-DACC_GUEST_RUNTIME="/vendor/lib64/waydroid-acc/vulkan"')
 fi
 "${cc[@]}" "${flags[@]}" -I "$r/src/acc" "-DACC_DZN_PATH=\"$icd\"" -fno-builtin -fno-emulated-tls -c "$d/hal/hal.c" -o hal.o
 for role in app sf ui; do

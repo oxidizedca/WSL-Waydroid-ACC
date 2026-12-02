@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
-"""Manual, pinned KernelSU deployment for one WSL kernel build. Python 3 stdlib only."""
+"""Deploy a KernelSU bundle matched to its WSL kernel build. Python 3 stdlib only."""
 import argparse
 import hashlib
+import json
 import os
 import platform
 import re
@@ -30,30 +31,70 @@ DAEMON = '61b6a248917b20dcc1d649d283ae93c1366fcb4ac3c2446035d2850621789e3b'
 LOCAL_DAEMON = '017bc9410f464ce7363261a7521659edb66ff05d5a95004cdbe10d3189deeb57'
 STOCK = '2762c2871d58fd29ff0331444b8959578b08699084d8d6717acc5acd06ab4c5a'
 HOST = [
-    ('kernelsu.ko','/usr/local/lib/waydroid-kernelsu/kernelsu.ko',0o644),
-    ('modloader','/usr/local/lib/waydroid-kernelsu/modloader',0o755),
+    ('kernelsu.ko','/var/lib/waydroid-acc/runtime/kernelsu/kernelsu.ko',0o644),
+    ('modloader','/var/lib/waydroid-acc/runtime/kernelsu/modloader',0o755),
     ('waydroid.seccomp','/usr/lib/waydroid/data/configs/waydroid.seccomp',0o644),
     ('waydroid.seccomp','/var/lib/waydroid/lxc/waydroid/waydroid.seccomp',0o644),
     ('waydroid-kernelsu.service','/etc/systemd/system/waydroid-kernelsu.service',0o644),
 ]
 UNIT = 'waydroid-kernelsu.service'
-BACKUPS = Path('/var/backups/waydroid-kernelsu')
+BACKUPS = Path('/var/lib/waydroid-acc/backups/kernelsu')
 LXC = ['lxc-attach','-P','/var/lib/waydroid/lxc','-n','waydroid','--clear-env','--set-var','PATH=/system/bin:/system/xbin','--']
 def require(test, msg):
     if not test: raise ValueError(msg)
 def digest(data): return hashlib.sha256(data).hexdigest()
+def validate_target(target,ko):
+    fields={'arch','release','build_id','module_sha256'}
+    require(isinstance(target,dict) and set(target) in (fields,fields|{'modpost_mode'}),'Invalid kernel target metadata')
+    if 'modpost_mode' in target:
+        require(target['modpost_mode'] in ('strict','permissive'),'Invalid modpost mode')
+    require(target['arch']=='x86_64' and isinstance(target['release'],str) and
+            re.fullmatch(r'[0-9][A-Za-z0-9._+-]{0,63}',target['release']), 'Invalid kernel target architecture/release')
+    require(isinstance(target['build_id'],str) and re.fullmatch(r'(?:[0-9a-f]{2}){1,64}',target['build_id']), 'Invalid kernel build ID')
+    require(digest(ko)==target['module_sha256'] and
+            b'vermagic='+target['release'].encode()+b' ' in ko, 'Kernel target does not match module')
+    if digest(ko)==ORIGINAL_KO:
+        require((target['release'],target['build_id'])==(RELEASE,BUILD),'Wrong target for shipped module')
+
+LOADERS={'modloader': b'/var/lib/waydroid-acc/runtime/kernelsu/modloader', 'insmod': b'/sbin/insmod'}
+LOADER_HINT='If modloader cannot load the module, try: sudo python3 deploy.py install-host --loader insmod'
+
+def service_for(template,release,loader):
+    return template.replace(b'/usr/local/lib/waydroid-kernelsu/', b'/var/lib/waydroid-acc/runtime/kernelsu/').replace(b'ConditionKernelVersion='+RELEASE.encode()+b'\n',
+                            b'ConditionKernelVersion='+release.encode()+b'\n').replace(
+                                b'exec '+LOADERS['modloader']+b' ', b'exec '+LOADERS[loader]+b' ')
+
+def matched_loader(data,template,release):
+    data=data.replace(b'/usr/local/lib/waydroid-kernelsu/', b'/var/lib/waydroid-acc/runtime/kernelsu/')
+    return next((name for name in LOADERS if data==service_for(template,release,name)),None)
+
+def known_service(data,template):
+    m=re.search(rb'^ConditionKernelVersion=([0-9][A-Za-z0-9._+-]{0,63})$',data,re.M)
+    return bool(m and matched_loader(data,template,m[1].decode()))
+
+def select_loader(requested,target,template,unit_path):
+    # An explicit auto restores the target default. Omission keeps a recognized unit for this release.
+    if requested is None and unit_path.is_file() and not unit_path.is_symlink():
+        requested=matched_loader(unit_path.read_bytes(),template,target['release'])
+    if requested in LOADERS: return requested
+    return 'modloader'
+
 def read_release(root):
     manifest={}
     for line in (root/'SHA256SUMS').read_text(encoding='ascii').splitlines():
         m=re.fullmatch(r'([a-f0-9]{64})  ([\w.-]+)',line)
         require(m and m[2] not in manifest,'Invalid release/SHA256SUMS entry')
         manifest[m[2]]=m[1]
-    require(set(manifest)==set(PINNED)|{'kernelsu.ko'},'Unexpected release manifest')
+    require(set(manifest)==set(PINNED)|{'kernelsu.ko','kernel-target.json'},'Unexpected release manifest')
     assets={}
     for name,sha in manifest.items():
         data=(root/name).read_bytes()
         require(digest(data)==sha and PINNED.get(name,sha)==sha,'SHA-256 mismatch: '+name)
         assets[name]=data
+    target=json.loads(assets['kernel-target.json'])
+    validate_target(target,assets['kernelsu.ko'])
+    assets['target']=target
+    assets['service_template']=assets[UNIT]
     import io
     with zipfile.ZipFile(io.BytesIO(assets['manager.apk'])) as z:
         daemon = z.read('lib/x86_64/libksud.so')
@@ -69,13 +110,14 @@ def atomic(path,data,mode):
             f.write(data); f.flush(); os.fchmod(f.fileno(),mode); os.fsync(f.fileno()); f.close()
             os.replace(tmp,path)
         finally: tmp.unlink(missing_ok=True)
-def check_kernel():
-    require(platform.machine()=='x86_64' and platform.release()==RELEASE,'Unsupported running kernel/architecture')
+def check_kernel(target):
+    require(platform.machine()==target['arch'] and platform.release()==target['release'],
+            'Running kernel does not match module target: '+target['release'])
     notes=Path('/sys/kernel/notes').read_bytes(); i=0
     while i+12<=len(notes):
         n,d,t=struct.unpack_from('<III',notes,i); i+=12
         name=notes[i:i+n]; i+=(n+3)&~3; value=notes[i:i+d]; i+=(d+3)&~3
-        if t==3 and name==b'GNU\0' and value.hex()==BUILD: return
+        if t==3 and name==b'GNU\0' and value.hex()==target['build_id']: return
     raise ValueError('Unsupported WSL kernel build ID (matching uname alone is insufficient)')
 def backup(kind):
     BACKUPS.mkdir(mode=0o700,exist_ok=True,parents=True)
@@ -94,13 +136,14 @@ def host_plan(assets,previous=None):
             require(st.st_uid==0 and not st.st_mode&0o022 and (not mode&0o100 or st.st_mode&0o100),'Unsafe permissions: '+dst)
             continue
         require((name=='waydroid.seccomp' and sha==STOCK) or
-                (name=='kernelsu.ko' and sha in (ORIGINAL_KO,previous)), 'Unknown existing file; not replacing '+dst)
+                (name=='kernelsu.ko' and sha in (ORIGINAL_KO,previous)) or
+                (name==UNIT and known_service(p.read_bytes(),assets['service_template'])), 'Unknown existing file; not replacing '+dst)
         plan.append((name,p,mode))
     return plan
 def enabled():
     return sp.run(['systemctl','is-enabled',UNIT],capture_output=True,text=True).stdout.strip()
 def host(assets,action,previous=None):
-    check_kernel(); cfg=Path('/var/lib/waydroid/lxc/waydroid/config').read_text()
+    check_kernel(assets['target']); cfg=Path('/var/lib/waydroid/lxc/waydroid/config').read_text()
     require(any(line.split('#',1)[0].replace(' ','').strip()=='lxc.seccomp.profile='+HOST[3][1] for line in cfg.splitlines()),'Unexpected active LXC profile')
     plan=host_plan(assets,previous); state=enabled()
     for name,p,_ in plan: print('Would install:',p)
@@ -108,7 +151,8 @@ def host(assets,action,previous=None):
     if action=='check': return
     if action=='verify':
         require(not plan and state=='enabled','Host deployment incomplete')
-        require(Path('/sys/module/kernelsu').is_dir() and command('systemctl','is-active',UNIT)=='active','KernelSU service/module not active')
+        require(Path('/sys/module/kernelsu').is_dir() and command('systemctl','is-active',UNIT)=='active',
+                'KernelSU service/module not active'+ ('\n'+LOADER_HINT if assets['loader']=='modloader' else ''))
         note=Path('/sys/module/kernelsu/notes/.note.gnu.build-id').read_bytes()
         require(len(note)>=16,'Missing loaded module build ID')
         n,d,t=struct.unpack_from('<III',note)
@@ -187,17 +231,30 @@ def main():
     p=argparse.ArgumentParser(description=__doc__);sub=p.add_subparsers(dest='action',required=True)
     for name in ('verify-files','check','install-host','install-android','verify'):
         cmd=sub.add_parser(name,description='Reads the adjacent release/ payload.')
+        if name!='verify-files':
+            cmd.add_argument('--loader',choices=('auto',*LOADERS),
+                             help='auto selects modloader; omit to keep a matching installed unit, or select insmod explicitly')
         if name in ('check','install-host'):
             cmd.add_argument('--previous-ko-sha256',help='explicitly approve replacing this previously installed local build')
     a=p.parse_args();os.umask(0o077)
+    entry=Path(__file__).resolve()
+    if a.action in ('install-host','install-android') and os.environ.get("ACC_DEPLOY_AUDITOR")!=f"{os.getppid()}:{entry}":
+        os.execv(sys.executable,[sys.executable,"-B",str(entry.with_name("deploy-audit.py")),"kernelsu-"+a.action.split("-")[1],str(entry),a.action,*sys.argv[1:]])
     previous=getattr(a,'previous_ko_sha256',None)
     require(previous is None or re.fullmatch('[0-9a-f]{64}',previous),'Expected a lowercase SHA-256')
     assets=read_release(RELEASE_DIR)
+    if assets['target'].get('modpost_mode')=='permissive':
+        print('Permissive build: unresolved symbols are build warnings; loadability is not implied.', file=sys.stderr)
     if a.action=='verify-files':
-        print("Verified five release files and embedded x86_64 ksud; no host checks or changes.");return
+        print("Verified release files and embedded ksud for",assets['target']['release'],assets['target']['build_id']);return
+    loader=select_loader(a.loader,assets['target'],assets['service_template'],Path('/etc/systemd/system')/UNIT)
+    assets['loader']=loader
+    assets[UNIT]=service_for(assets['service_template'],assets['target']['release'],loader)
+    print('Module loader:',loader,'|',LOADERS[loader].decode())
+    if a.action=='install-host' and loader=='modloader': print(LOADER_HINT)
     if a.action in ('install-host','install-android','verify'):require(os.geteuid()==0,'Run with sudo')
     if a.action=='install-android':
-        check_kernel();require(not host_plan(assets) and enabled()=='enabled','Run install-host first');android(assets,False)
+        check_kernel(assets['target']);require(not host_plan(assets) and enabled()=='enabled','Run install-host first');android(assets,False)
     else:
         host(assets,a.action,previous)
         if a.action=='verify':android(assets,True)

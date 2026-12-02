@@ -35,6 +35,8 @@ ACC 预编译运行包通过 [GitHub Releases](https://github.com/oxidizedca/WSL
 ```text
 .
 ├── deploy.sh                  # 校验、安装、升级与恢复入口
+├── deploy-audit.py            # 写入确认与文件修改报告
+├── migrate-layout.py          # 旧版安装的目录迁移工具
 ├── SHA256SUMS                 # 安装器、根目录许可与声明、libdeflate 声明和三份子清单
 ├── LICENSE                    # 项目许可证
 ├── THIRD_PARTY_NOTICES.md     # 按组件索引版权、许可证和 NOTICE
@@ -114,20 +116,41 @@ sudo bash deploy.sh
 
 安装器先备份被替换的文件和配置。原版实例会从匹配的镜像生成 HWC 底座并接入宿主驱动；完整 ACC 实例走升级流程，不重新下载或初始化镜像；安装标记不全或遇到未知冲突文件时会停止。部署完成后脚本会检查驱动、系统属性、服务、设备节点和 socket。以后使用 [`sudo waydroid-acc-start`](#4-启动脚本) 启动已安装版本。
 
-**保留与恢复**：备份目录名表示**恢复后的状态**。首次从原版安装时生成 `deploy.stock.<8位随机串>`，可用来恢复原版 Waydroid；从已有 ACC 升级时生成 `deploy.acc.<8位随机串>`，可用来恢复升级前的 ACC。升级通过验收后，保留原版备份和最近一次升级前的备份，宿主运行目录（release）只保留当前和上一版。旧格式 `deploy.<8位随机串>` 仍可按原路径恢复，类型按备份内容识别。
+**写入确认与部署日志**
+
+- 安装、恢复和目录迁移（`apply`）需要 WSL root 权限。未加 `sudo` 时，脚本直接在终端报错并给出重试命令，不创建日志。有权限时先列出受影响的目录和系统入口，再询问 `Continue? [y/N]`。只有输入 `y` 或 `yes` 才继续；直接回车或输入结束会取消，不创建日志。
+- 确认后，普通输出和错误仍在终端实时显示。结束时打印 `SUCCESS` 或 `FAILED`、退出码和日志路径。如果提示安装已成功、只是修改报告生成失败，先检查日志再决定是否重跑。
+- 每次确认的操作都在**实际调用的部署脚本旁**生成独立的 `deploy-<组件>-<时间>-<随机串>.log`，记录输出、退出码，以及受管路径最终保留的新增、修改和删除项，包括权限、链接目标和文件哈希。`verify`、`plan`、`restore-check` 等只读操作不询问、不生成部署日志。本地重建保留 `out/build/` 下已有的日志，发布时不打包。
+
+**部署目录**： WSL 的项目文件在 `/var/lib/waydroid-acc/`：`runtime/` 放运行库，`backups/` 按组件存放备份，`logs/weston/` 放 Weston 和会话日志。Android 的驱动在只读的 `/vendor/lib64/waydroid-acc/{gles,vulkan}/`，套接字和可写缓存放在 `/data/local/tmp/waydroid-acc/`。systemd、Android HAL 等系统入口仍安装在平台查找的位置。
+
+旧布局升级：使用运行 Waydroid 会话的普通用户进入解压后的运行包目录，由命令中的 `sudo` 单独提权。先查看迁移清单。保存工作并停止容器和图形服务后执行迁移，再按上文部署新运行包。已封存的旧快照及其引用的 release 继续保留；使用**新版**部署脚本恢复。
 
 ```bash
-sudo bash deploy.sh restore "/path/to/backup"
+sudo python3 ./migrate-layout.py plan --user "$(id -un)"
+sudo systemctl stop waydroid-acc-touch waydroid-container waydroid-acc-input waydroid-acc-consumer waydroid-acc-weston
+sudo python3 ./migrate-layout.py apply --user "$(id -un)"
+```
+
+**保留与恢复**：备份目录名表示**恢复后的状态**。首次从原版安装时生成 `deploy.stock.<8位随机串>`，可用来恢复原版 Waydroid；从已有 ACC 升级时生成 `deploy.acc.<8位随机串>`，可用来恢复升级前的 ACC。升级通过验收后，保留原版备份和最近一次升级前的备份，宿主运行目录（release）只保留当前和上一版。旧格式 `deploy.<8位随机串>` 仍可按原路径恢复，类型按备份内容识别。
+
+将下面两条命令中的示例目录替换为部署时打印的**同一条实际备份路径**。第一条只校验，第二条才恢复。
+
+```bash
+sudo bash ./deploy.sh restore-check "/var/lib/waydroid-acc/backups/acc/deploy.stock.XXXXXXXX"
+sudo bash ./deploy.sh restore "/var/lib/waydroid-acc/backups/acc/deploy.stock.XXXXXXXX"
 ```
 
 恢复成功后图形会话保持停止。部署器删除已使用的备份、已过期的升级备份和不再需要的受管 release；若恢复的是上一版 ACC，原版备份仍保留。恢复失败不会执行轮换；如发现备份不完整或校验异常，脚本会提示人工检查。
 
-| 特殊情况 | 设置方式 |
+以下覆盖项是脚本本身读取的环境参数，仅对**这一条命令**传值即可。从解压后的运行包目录执行并替换示例值；后三项预检通过后，去掉末尾的 `plan` 即按同一选择安装。
+
+| 特殊情况 | 命令 |
 | --- | --- |
-| 在其他目录离线校验镜像 | 仅 `stock-check` 可指定 `ACC_IMAGES_DIR=/path/to/images`；正式安装始终使用目标 `waydroid.cfg` 的目录。 |
-| 从 root shell 安装 | 在 `plan` 和 `sudo bash deploy.sh` 的命令中使用 `sudo env ACC_SESSION_USER=用户名 bash …`，指定已完成原版首次开机的普通用户。 |
-| 有多个 AMD 用户态驱动目录 | 用 `ACC_AMD_UMD_DIR` 指定 `/usr/lib/wsl/drivers/` 下同时包含 `amdxc64.so` 和 `libamdenc64.so` 的目录。使用 sudo 时通过 `sudo env` 传入。 |
-| 有多个 VKMS 设备 | 预检和安装时用 `sudo env ACC_VKMS_CARD=/dev/dri/cardN …` 指定节点，安装器仍会验证设备身份。 |
+| 在其他目录离线校验镜像 | `ACC_IMAGES_DIR="/path/to/images" bash ./deploy.sh stock-check`。正式安装使用目标 `waydroid.cfg` 中的镜像路径。 |
+| 已在 WSL root shell 内 | `ACC_SESSION_USER="username" bash ./deploy.sh plan`。填写已完成原版首次开机的普通用户名。 |
+| 有多个 AMD 用户态驱动目录 | `sudo env ACC_AMD_UMD_DIR="/usr/lib/wsl/drivers/driver-folder/umd-folder" bash ./deploy.sh plan`。填写同时含 `amdxc64.so` 和 `libamdenc64.so` 的候选目录。 |
+| 有多个 VKMS 设备 | `sudo env ACC_VKMS_CARD=/dev/dri/cardN bash ./deploy.sh plan`。将 `cardN` 换成选定的节点，安装器会核对其设备身份。 |
 
 ### 安装器如何接入原版镜像和 WSL 驱动
 
@@ -135,7 +158,7 @@ sudo bash deploy.sh restore "/path/to/backup"
 | --- | --- | --- |
 | HWC 底座 | 用只读 `debugfs` 从 `vendor.img:/lib64/hw/hwcomposer.waydroid.so` 提取。核对 SHA-256 `9908498c…` 和指令后，将文件偏移 `0x406ad` 的 `mov eax,3` 改为 `mov eax,1`（实际改变的字节在 `0x406ae`），再用 **GNU objcopy** 重写 ELF。结果必须为 `942fad47d8372ea1eb6873a8ccad0954d91592b0fc6137d8eff2f638043f1a29`，作为 `/vendor/lib64/hw/hwcomposer.vendor-base.so`。 | 让名为 default 的 gralloc 选择与 minigbm 元数据匹配的处理分支。GNU objcopy 同时重排非加载 ELF 节表，保留原 SONAME。 |
 | 分配与系统 GLES | 原 vendor 的 `gralloc.minigbm.so` 用作 `gralloc.default.so`；配对 mapper 调整对 gralloc **名称**的选择，再核验输出哈希。原 system 的三份 ANGLE 库从 EROFS 只读提取为 `*_orig.so`；正常入口使用运行包，保留可选原库入口。 | HWC 相位代理、加速包装器、底座和 mapper 需成套；原 EGL 别名取自配套镜像。 |
-| WSL 用户态 | `/usr/lib/wsl/lib/{libdxcore,libd3d12,libd3d12core}.so`、选中 DriverStore 里的 AMD UMD、Ubuntu 的依赖 → 分别放入 **GLES** 的 `/data/local/tmp/{,mesa/,wsl_drivers/}` 与 **Vulkan** 的 `/vendor/lib64/acc-dzn/{,mesa/,wsl_drivers/}`；GLES 另有 EGL、Gallium 和 DRI 别名。 | shim 按自己的搜索根和驱动文件名加载。私有驱动库取自目标主机的 DriverStore，安装时复制到容器，随宿主驱动单独更新。 |
+| WSL 用户态 | `/usr/lib/wsl/lib/{libdxcore,libd3d12,libd3d12core}.so`、选中 DriverStore 里的 AMD UMD、Ubuntu 的依赖 → 分别放入 **GLES** 的 `/vendor/lib64/waydroid-acc/gles/{,mesa/,wsl_drivers/}` 与 **Vulkan** 的 `/vendor/lib64/waydroid-acc/vulkan/{,mesa/,wsl_drivers/}`；GLES 另有 EGL、Gallium 和 DRI 别名。 | shim 按自己的搜索根和驱动文件名加载。私有驱动库取自目标主机的 DriverStore，安装时复制到容器，随宿主驱动单独更新。 |
 | 设备与选择器 | 在 Waydroid 的 LXC 节点表中保留已有绑定，仅补缺失的 `/dev/dxg` 和选中 VKMS card；已有整个 `/dev/dri` 的绑定时不重复加 card。首次生成配置时显式设置 `ro.hardware.egl=angle`、`ro.hardware.vulkan=pastel`、`ro.hardware.gralloc=default`、`gralloc.gbm.device=<检测到的节点>`。 | dxg 通向 Windows GPU；VKMS 是 Android 缓冲分配/显示节点。重新生成 Waydroid/LXC 配置、换镜像或设备号变化后需重新核对。 |
 
 [镜像提取与生成](src/services/stock-bootstrap.py) · [部署与验收](scripts/deploy.sh)。更换 Windows 显卡驱动后，核对 GLES、Vulkan 两套客体目录中的驱动副本，并在目标应用中验证显示。
@@ -184,7 +207,7 @@ sudo bash deploy.sh restore "/path/to/backup"
 | GPU 和 Windows 驱动 | AMD Radeon RX 7900 XTX，显示驱动 `32.0.32029.2010` |
 | WSL / WSLg | WSL `3.0.5.0`，发行版运行模式 WSL 2；WSLg `1.0.79` |
 | WSL 发行版 | Ubuntu `26.04.1 LTS`（Resolute Raccoon），x86_64 |
-| WSL 内核 | `uname -r` 实测 `7.2.8-microsoft-standard-WSL2`，由 `.wslconfig` 指定；`wsl --version` 报告的随附内核为 `6.18.58.1-1` |
+| WSL 内核 | 当前 `uname -r` 为 `7.3.4-microsoft-standard-WSL2`，`.wslconfig` 选用配套的[内核与模块盘](prebuilts/kernel/README.md)；`wsl --version` 报告的随附内核为 `6.18.58.1-1` |
 | Waydroid | `1.6.3`，容器 vendor 类型 `MAINLINE` |
 | Waydroid 系统镜像 | Android 16，LineageOS 23.2，`ro.lineage.version=23.2-20260717-UNOFFICIAL-WayDroidATV-waydroid_x86_64`。OTA 通道为 `a16-qpr2`，system 为 `GAPPS`，安全补丁日期为 `2026-07-01` |
 | 游戏采样时的 GLES 配置 | SurfaceFlinger 报告 `D3D12 (AMD Radeon RX 7900 XTX)`、OpenGL ES 3.1、Mesa 26.0.8；嵌套 Weston 14.0.2 |
@@ -192,7 +215,7 @@ sudo bash deploy.sh restore "/path/to/backup"
 
 ### 性能表现
 
-采样条件：Android 物理输出为 1920×1080；每款游戏采集 120 秒，间隔 0.5 秒，有效前台游戏图层记录均约 119.5 秒。每款取一轮。
+采样所用内核为 `7.2.8-microsoft-standard-WSL2`。采样条件：Android 物理输出为 1920×1080；每款游戏采集 120 秒，间隔 0.5 秒，有效前台游戏图层记录均约 119.5 秒。每款取一轮。
 
 | 游戏（versionCode） | 平均 FPS | 1% low FPS | WSL 平均 CPU | Waydroid 工作集均值 / 峰值（GiB） |
 |---|---:|---:|---:|---:|
@@ -251,7 +274,7 @@ FPS 的采样点是 Android 游戏缓冲区就绪的时刻。1% low 取最慢 1%
 
 **运行环境的版本边界。** Waydroid 容器管理程序使用 `1.6.3`（上游提交 `5b7e2e71be3f6bfaaaab3b461251dacaf1ce4991`）。图形适配层在运行时加载由原版 vendor HWC 生成的 `hwcomposer.vendor-base.so`；其独立源码提交未确认，部署脚本按 SHA-256 `942fad47d8372ea1eb6873a8ccad0954d91592b0fc6137d8eff2f638043f1a29` 锁定该二进制。完整 LineageOS 镜像标识见[测试环境](#测试环境)。[Waydroid 上游提交](https://github.com/waydroid/waydroid/commit/5b7e2e71be3f6bfaaaab3b461251dacaf1ce4991) · [HAL 加载入口](src/acc/adapter.c) · [部署校验](scripts/deploy.sh)
 
-参考 WSL 内核使用 `ZoeHao2026/wsl-kernel-7.2.8` checkout `53bb4a4b310111d020155333d1a378cbc80af869`。其基底为 Linux stable `v7.2.8`，移植的 Microsoft WSL 改动来自 `linux-msft-wsl-6.18.40.1`（`14794180686c2fb6307fbe359c359bec765249f3`）。[内核移植仓库及版本说明](https://github.com/ZoeHao2026/wsl-kernel-7.2.8/tree/53bb4a4b310111d020155333d1a378cbc80af869) · [Microsoft WSL 内核提交](https://github.com/microsoft/WSL2-Linux-Kernel/commit/14794180686c2fb6307fbe359c359bec765249f3)
+参考 WSL 内核使用 `ZoeHao2026/wsl-kernel-7.2.8` 标签 `v7.3.4-wsl-kernel.2`，checkout `d090400775412415b0fbcd02433519b88321fff9`。其基底为 Linux stable `v7.3.4`，移植的 Microsoft WSL 改动来自 `linux-msft-wsl-6.18.58.1`（`a989171929bed4ea681be8d77333845ce1c1732a`）。[内核移植仓库及版本说明](https://github.com/ZoeHao2026/wsl-kernel-7.2.8/tree/d090400775412415b0fbcd02433519b88321fff9) · [Microsoft WSL 内核提交](https://github.com/microsoft/WSL2-Linux-Kernel/commit/a989171929bed4ea681be8d77333845ce1c1732a)
 
 ### 6.1 WSL 内核与设备
 
@@ -305,11 +328,11 @@ JOBS=4 bash scripts/build.sh
 2. 按 [toolchains/source.txt](toolchains/source.txt) 下载 Linux x86_64 版 NDK r27c 和 glslang，核对 SHA-256 后解包到 `toolchains/installed/`。已就绪的版本直接复用；已下载但尚未解包的归档从 `toolchains/.downloads/` 读取。无需手动运行 sdkmanager。NDK 中存在仅大小写不同的 Linux 头文件。在区分大小写的文件系统中直接解包；若仓库位于不区分大小写的 Windows 挂载盘，脚本将 NDK 解包到该检出专用的 WSL 用户缓存，并在同一 `toolchains/installed/` 入口建立链接，避免头文件互相覆盖。
 3. 编译输出为 **`out/build/`**。其中 `runtime/` 包含新编译的 Android 驱动、Weston 模块、宿主工具及服务模板；`host/` 是与发行版配套的独立 EGL/Gallium。两份宿主库以及匹配镜像的 SurfaceFlinger、libgui、私有 HWUI 共五项，作为固定输入归入 [prebuilts/acc/waydroid-x86_64-qpr2/](prebuilts/acc/waydroid-x86_64-qpr2/)，解包后按清单逐文件校验。另编平台组件见[平台构建说明](docs/core/RELEASE.md)。
 4. 所有环境都校验产物清单。探测到匹配且正在运行的 Waydroid、WSLg 和 D3D12 设备后，再运行[共享纹理离屏像素检查](src/tools/check-shared-texture.c)。环境不支持会打印跳过原因；测试本身失败则终止，不进入部署。
-5. 交互终端最后询问是否部署，只有明确输入 `y` 或 `yes` 才通过 sudo 调用部署器，将 `out/build` 的绝对路径传给它。回车、非交互构建或 `--no-deploy` 均只生成产物。
+5. 交互终端最后询问是否部署，只有明确输入 `y` 或 `yes` 才通过 sudo 调用部署器并传入 `out/build` 的绝对路径；部署器随后列出修改范围，第二次确认后才写入。回车、非交互构建或 `--no-deploy` 均只生成产物。
 
 ### 6.4 部署编译产物
 
-发行包和本地编译使用[同一个部署器](scripts/deploy.sh)。从源码根目录显式指定产物目录，或者进入产物目录使用自带脚本：
+发行包和本地编译使用[同一个部署器](scripts/deploy.sh)。默认产物目录是**执行命令时的工作目录**，不是脚本所在目录。从仓库根目录运行时，显式传入 `out/build`：
 
 ```bash
 bash scripts/deploy.sh verify out/build       # 只核对文件，无需 Waydroid
@@ -327,8 +350,8 @@ sudo bash scripts/deploy.sh out/build         # 执行部署，会重启图形�
 ```bash
 sudo journalctl -b -n 100 --no-pager -u waydroid-container -u waydroid-acc-weston \
     -u waydroid-acc-input -u waydroid-acc-consumer -u waydroid-acc-touch
-tail -n 100 /tmp/wd-nested/weston.log      # 嵌套 Weston：后端、渲染器和窗口
-tail -n 100 /tmp/wd-nested/wd_session.log  # waydroid-acc-start 启动的用户会话
+tail -n 100 /var/lib/waydroid-acc/logs/weston/weston.log      # 嵌套 Weston：后端、渲染器和窗口
+tail -n 100 /var/lib/waydroid-acc/logs/weston/wd_session.log  # waydroid-acc-start 启动的用户会话
 sudo waydroid log -n 100                   # Waydroid 自身的管理日志
 ```
 

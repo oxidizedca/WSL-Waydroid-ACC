@@ -45,7 +45,7 @@ Mesa、Weston 的源码声明按构建输入及头文件归集，并另含 Mesa 
 
 ## 不在授权范围内的内容
 
-WSL 内核和模块盘由目标主机提供；参考配置使用[配套内核源码](https://github.com/ZoeHao2026/wsl-kernel-7.2.8/tree/53bb4a4b310111d020155333d1a378cbc80af869)，各组件沿用其上游许可证。源码仓库不随附完整 Waydroid / LineageOS 系统镜像、WSL 内核、微软或显卡厂商的驱动，也不随附 MuMu 的 `libnativebridge.so`。文档中的版本、提取示例或文件哈希不构成再分发授权。测试截图和录屏中出现的第三方应用、游戏画面及标识不因收录而改用本项目的 GPL。可选 KernelSU ZIP 只包含仓库内模块的三个脚本或配置文件，不含 KernelSU 本体。
+仓库随附的可选 [WSL 内核和模块盘](prebuilts/kernel/README.md)使用[配套内核源码](https://github.com/ZoeHao2026/wsl-kernel-7.2.8/tree/d090400775412415b0fbcd02433519b88321fff9)，各组件沿用其上游许可证。源码仓库不随附完整 Waydroid / LineageOS 系统镜像、微软或显卡厂商的驱动，也不随附 MuMu 的 `libnativebridge.so`。文档中的版本、提取示例或文件哈希不构成再分发授权。测试截图和录屏中出现的第三方应用、游戏画面及标识不因收录而改用本项目的 GPL。可选 KernelSU ZIP 只包含仓库内模块的三个脚本或配置文件，不含 KernelSU 本体。
 
 ---
 
@@ -96,7 +96,7 @@ The [prebuilt bundle](https://github.com/oxidizedca/WSL-Waydroid-ACC/blob/main/p
 
 ## Materials not covered by the project's license grant
 
-The target host supplies the WSL kernel and modules. For the reference configuration, see the [corresponding kernel source](https://github.com/ZoeHao2026/wsl-kernel-7.2.8/tree/53bb4a4b310111d020155333d1a378cbc80af869); upstream licenses apply. The source repository does not include complete Waydroid / LineageOS system images, a WSL kernel, Microsoft or GPU vendor drivers, or MuMu's `libnativebridge.so`. Documenting a version, extraction example or file hash does not grant redistribution rights. Third-party apps, game imagery and logos appearing in test screenshots or recordings are not relicensed under the project's GPL. The optional KernelSU ZIP contains only the module's three scripts or configuration files from this repository, not KernelSU itself.
+For the optional [WSL kernel and modules disk](prebuilts/kernel/README.md#english) distributed in this repository, see the [corresponding kernel source](https://github.com/ZoeHao2026/wsl-kernel-7.2.8/tree/d090400775412415b0fbcd02433519b88321fff9); upstream licenses apply. The source repository does not include complete Waydroid / LineageOS system images, Microsoft or GPU vendor drivers, or MuMu's `libnativebridge.so`. Documenting a version, extraction example or file hash does not grant redistribution rights. Third-party apps, game imagery and logos appearing in test screenshots or recordings are not relicensed under the project's GPL. The optional KernelSU ZIP contains only the module's three scripts or configuration files from this repository, not KernelSU itself.
 
 ## Android 平台文件与 Dozen / Android platform binaries and Dozen
 

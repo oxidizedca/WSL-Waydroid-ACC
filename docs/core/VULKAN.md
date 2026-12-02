@@ -56,7 +56,14 @@ flowchart LR
 
 ### 构建 ICD 与 Android HAL
 
-从仓库根目录执行 `JOBS=4 bash scripts/build.sh` 即会生成三个固定角色及公开入口，并按 [series](../../src/mesa/dzn/patches/series) 构建 ICD。单独编译可用 `bash scripts/components/build-dzn-icd.sh` 或 `ANDROID_NDK_HOME=/path/to/ndk bash scripts/components/build-dzn-hal.sh /path/to/mesa-26.0.8`。主构建从 [toolchains/source.txt](../../toolchains/source.txt) 准备 glslang；单编 HAL 时通过 `GLSLANG` 或 PATH 提供着色器编译器。主构建产物位于 `out/build/runtime/android/vendor/lib64/`，单独编译默认输出到 `out/build/android/vendor/lib64/`；[发行清单与安装边界](RELEASE.md)列出了最终路径和各角色互斥关系。
+从仓库根目录执行 `bash scripts/build.sh --no-deploy`，可生成三个角色的 HAL、公开入口和应用了 [series](../../src/mesa/dzn/patches/series) 的 ICD。主构建按[工具链清单](../../toolchains/source.txt)准备依赖，产物位于 `out/build/runtime/android/vendor/lib64/`。只编某个组件时，选择对应命令：
+
+```bash
+bash scripts/components/build-dzn-icd.sh
+ANDROID_NDK_HOME="/path/to/android-ndk-r27c" bash scripts/components/build-dzn-hal.sh "/path/to/mesa-26.0.8"
+```
+
+单编 HAL 时，将示例路径替换为 NDK r27c 与 Mesa 26.0.8 的实际目录，并确保 `glslang` 或 `glslangValidator` 在 PATH 中。单编产物默认位于 `out/build/android/vendor/lib64/`；[发行清单](RELEASE.md)列出最终路径。
 
 ## 仍然存在的问题
 
@@ -127,7 +134,14 @@ flowchart LR
 - **Window presentation on both ABIs**: Shared-texture presentation and deferred CPU mirroring were verified with both x86_64 apps and ARM64 apps running through Digitalis.
 - **ASTC accuracy**: For ASTC 6×6 sRGB, all **1365** sampled pixels across six mip levels matched an `astcenc`-decoded native sRGB reference on both ABIs.
 
-**Build:** Run `JOBS=4 bash scripts/build.sh` or the individual [ICD](../../scripts/components/build-dzn-icd.sh) and [HAL](../../scripts/components/build-dzn-hal.sh) scripts. The latter takes Mesa 26.0.8 sources and an optional output directory; set `ANDROID_NDK_HOME` to r27c and provide glslang via `GLSLANG` or PATH. The main build prepares it from the [toolchain manifest](../../toolchains/source.txt). See [release contents and role routing](RELEASE.md#english).
+**Build:** From the checkout root, run `bash scripts/build.sh --no-deploy` for the three role HALs, dispatcher and patched ICD in `out/build/runtime/android/vendor/lib64/`. The main build prepares its dependencies from the [toolchain manifest](../../toolchains/source.txt). To build one component instead, use the corresponding command:
+
+```bash
+bash scripts/components/build-dzn-icd.sh
+ANDROID_NDK_HOME="/path/to/android-ndk-r27c" bash scripts/components/build-dzn-hal.sh "/path/to/mesa-26.0.8"
+```
+
+For the standalone HAL, substitute the paths to NDK r27c and Mesa 26.0.8 sources and make `glslang` or `glslangValidator` available on PATH. Standalone outputs default to `out/build/android/vendor/lib64/`; see [release contents and role routing](RELEASE.md#english).
 
 ## Remaining limitations
 

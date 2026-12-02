@@ -26,8 +26,8 @@ STOCK = {
 }
 BASE = "942fad47d8372ea1eb6873a8ccad0954d91592b0fc6137d8eff2f638043f1a29"
 FIXED_MAPPER = "c5e417e66e33d5e8a2c075b94c687c6337352f55bc3f15c9a2f31c8405431fd3"
-VROOT = Path("vendor/lib64/acc-dzn")
-DATA = Path("data")
+VROOT = Path("vendor/lib64/waydroid-acc/vulkan")
+DATA = Path("vendor/lib64/waydroid-acc/gles")
 STORE = Path("/usr/lib/wsl/drivers")
 def digest(p):
     with p.open("rb") as f:

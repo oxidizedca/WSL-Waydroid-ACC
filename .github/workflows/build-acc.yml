@@ -55,6 +55,12 @@ jobs:
           bash scripts/build.sh --list-packages | xargs sudo apt-get install -y git-lfs
           git lfs pull --include='vendor/**,prebuilts/acc/**' --exclude=''
 
+      - name: Verify the standalone deployment supervisors
+        run: |
+          for dir in prebuilts/digitails prebuilts/kernelsu misc/zygisk-coldfix; do
+            cmp scripts/deploy-audit.py "$dir/deploy-audit.py"
+          done
+
       - name: Build ACC
         # Use the distro Python/Meson and their apt-installed modules.
         run: PATH=/usr/bin:/bin JOBS="$(nproc)" bash scripts/build.sh --no-deploy
@@ -63,7 +69,7 @@ jobs:
         id: pack
         run: |
           archive="$RUNNER_TEMP/wsl-waydroid-acc-linux-x86_64.tar.gz"
-          tar -C out -czf "$archive" build
+          tar --exclude='build/deploy-*.log' -C out -czf "$archive" build
           check=$(mktemp -d)
           trap 'rm -rf -- "$check"' EXIT
           tar -xzf "$archive" -C "$check"

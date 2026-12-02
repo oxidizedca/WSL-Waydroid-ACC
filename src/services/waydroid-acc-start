@@ -73,7 +73,7 @@ start_adb_forward() {
     echo "      Windows ADB: 127.0.0.1:15555 -> $ip:5555"
 }
 # Resolve the Weston backend from the installed release.
-[[ -r /usr/local/lib/wsl-waydroid-acc/current/weston/wayland-backend.so ]] ||
+[[ -r /var/lib/waydroid-acc/runtime/acc/current/weston/wayland-backend.so ]] ||
     fail "The installed Weston backend is missing or unreadable. Reinstall the ACC runtime."
 cfg=/run/waydroid-acc-window.env
 tmp=$(mktemp /run/.waydroid-acc-window.XXXXXXXX)
@@ -105,9 +105,9 @@ else
     su - "$user" -c '
         export XDG_RUNTIME_DIR=/mnt/wslg/runtime-dir WAYLAND_DISPLAY=wd-weston
         # Publish a fresh log inode for each session; previous writers keep their own file.
-        log=$(mktemp /tmp/wd-nested/.wd_session.XXXXXXXX) || exit 1
+        log=$(mktemp /var/lib/waydroid-acc/logs/weston/.wd_session.XXXXXXXX) || exit 1
         exec 3>"$log"
-        mv -fT -- "$log" /tmp/wd-nested/wd_session.log || { rm -f -- "$log"; exit 1; }
+        mv -fT -- "$log" /var/lib/waydroid-acc/logs/weston/wd_session.log || { rm -f -- "$log"; exit 1; }
         setsid nohup waydroid session start < /dev/null >&3 2>&1 3>&- &
     ' 8>&- < /dev/null
 fi
@@ -118,7 +118,7 @@ for i in $(seq 1 20); do
     [ "$BOOT" = "1" ] && break
     sleep 3
 done
-[ "$BOOT" = "1" ] || fail "Timed out waiting for Android to boot. Check /tmp/wd-nested/wd_session.log and /var/lib/waydroid/waydroid.log."
+[ "$BOOT" = "1" ] || fail "Timed out waiting for Android to boot. Check /var/lib/waydroid-acc/logs/weston/wd_session.log and /var/lib/waydroid/waydroid.log."
 echo "      boot_completed=1"
 if ! systemctl start waydroid-acc-touch.service; then
     echo "Warning: The virtual touchscreen did not start. Mouse input and the graphical session are still available. Check 'journalctl -u waydroid-acc-touch'." >&2

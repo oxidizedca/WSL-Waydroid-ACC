@@ -130,11 +130,11 @@ flowchart LR
 2. **Android 平台补丁**：SurfaceFlinger 对照 WayDroid-ATV `frameworks/native@8d37c25e`；HWUI 录制器对照 `external/skia@22f5edb6`。NDK 兼容头按单文件核对；vendor HAL、`libgui` 与 JAR 则需对照目标镜像原件的二进制哈希。
 3. **独立分支**：DZN ICD 在干净 Mesa **26.3.0** 上应用指定补丁（Android HAL 为另建目录）；Digitalis 在 Android 16 分支 **8a2c30cb** 上顺序应用四份 Lite 补丁。两者各自按对应的固定版本比对。
 
-在仓库根目录执行下列只读对比命令（两个环境变量均应指向**干净上游**；`diff` 返回 `1` 表示存在预期差异）：
+在仓库根目录执行下列只读对比命令（将 `/path/to/mesa-26.0.8` 和 `/path/to/weston-14.0.2` 替换为对应的**干净上游源码目录**；`diff` 返回 `1` 表示存在预期差异）：
 
 ```bash
-diff -u "$MESA_2608/src/mesa/state_tracker/st_cb_readpixels.c" src/mesa/src/mesa/state_tracker/st_cb_readpixels.c
-diff -u "$WESTON_1402/libweston/compositor.c" src/weston/libweston/compositor.c
+diff -u "/path/to/mesa-26.0.8/src/mesa/state_tracker/st_cb_readpixels.c" src/mesa/src/mesa/state_tracker/st_cb_readpixels.c
+diff -u "/path/to/weston-14.0.2/libweston/compositor.c" src/weston/libweston/compositor.c
 ```
 
 ---
@@ -259,4 +259,4 @@ See [Weston’s return signal](../src/weston/libweston/renderer-gl/texture-retur
 
 ## Reproducing a comparison
 
-Use the [pinned upstream revisions](../README.en.md#upstream-sources-used-by-the-current-version) and the read-only `diff -u` commands above. Compare same-path Mesa and Weston files against **clean upstream releases** (the bundled Weston build input already contains the attach hook). Compare the SF and recorder patches with their respective `frameworks/native` and Skia trees, and match the vendor HAL, `libgui` and JAR to binaries in the target image. The DZN ICD and Digitalis each follow separate upstream trees.
+Use the [pinned upstream revisions](../README.en.md#upstream-sources-used-by-the-current-version) and the read-only `diff -u` commands above, substituting the paths to your unpacked upstream trees. Compare same-path Mesa and Weston files against **clean upstream releases** (the bundled Weston build input already contains the attach hook). Compare the SF and recorder patches with their respective `frameworks/native` and Skia trees, and match the vendor HAL, `libgui` and JAR to binaries in the target image. The DZN ICD and Digitalis each follow separate upstream trees.

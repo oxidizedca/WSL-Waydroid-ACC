@@ -7,6 +7,7 @@ Usage: sudo bash deploy.sh [ARTIFACT_DIR]          install (stock or ACC is auto
        sudo bash deploy.sh plan [ARTIFACT_DIR]     read-only environment preflight
        bash deploy.sh verify [ARTIFACT_DIR]        verify files only
        bash deploy.sh stock-check [ARTIFACT_DIR]   verify stock images offline
+       sudo bash deploy.sh restore-check BACKUP_DIR    validate snapshot and restore paths without restoring
        sudo bash deploy.sh restore BACKUP_DIR      restore files and remove this backup on success; leave services stopped
 ARTIFACT_DIR defaults to the current working directory, not the script directory.
 On a new instance install Waydroid and complete one stock Android boot first.
@@ -15,11 +16,19 @@ HELP
 mode=install
 case ${1:-} in
     -h|--help) usage; exit;;
-    restore) mode=restore; [[ $# == 2 ]] || { usage >&2; exit 2; };;
+    restore|restore-check) mode=$1; [[ $# == 2 ]] || { usage >&2; exit 2; };;
     verify|plan|stock-check) mode=$1; shift;;
     -*) usage >&2; exit 2;;
 esac
-if [[ $mode != restore ]]; then (( $# <= 1 )) || { usage >&2; exit 2; }; fi
+if [[ $mode != restore* ]]; then (( $# <= 1 )) || { usage >&2; exit 2; }; fi
+# Run the mutating entry under the preview and file-report supervisor.
+if [[ $mode == install || $mode == restore ]]; then
+    entry=$(realpath -e -- "$0")
+    if [[ ${ACC_DEPLOY_AUDITOR:-} != "$PPID:$entry" ]]; then
+        audit="${entry%/*}/deploy-audit.py"
+        exec python3 -B "$audit" acc "$entry" "$mode" "$@"
+    fi
+fi
 die(){ echo "$*" >&2; exit 1; }
 need_pkgs(){
     local p; local -a missing=()
@@ -34,7 +43,7 @@ if [[ $mode == install || $mode == plan ]]; then
 fi
 if [[ $mode != verify && $mode != stock-check && $EUID != 0 ]]; then die 'Run as WSL root'; fi
 
-state=/var/lib/waydroid/wsl-waydroid-acc
+state=/var/lib/waydroid-acc/backups/acc
 
 # Install and restore share this VKMS device check.
 vkms_rule=/etc/udev/rules.d/99-waydroid-acc-vkms.rules
@@ -107,6 +116,15 @@ def fail(msg):
 def digest(path):
     with path.open("rb") as f:
         return hashlib.file_digest(f, "sha256").hexdigest()
+def location(name):
+    # Verify the original inventory verbatim; translate its destinations only for replay.
+    old = {"/usr/local/lib/wsl-waydroid-acc":"/var/lib/waydroid-acc/runtime/acc",
+           "/var/lib/waydroid/wsl-waydroid-acc":"/var/lib/waydroid-acc/backups/acc",
+           "/var/lib/waydroid/overlay_rw/vendor/lib64/acc-dzn":"/var/lib/waydroid/overlay_rw/vendor/lib64/waydroid-acc/vulkan"}
+    for key, value in old.items():
+        if name.startswith(key+"/"): return value+name[len(key):]
+    m=re.fullmatch(r"/.+/\.local/share/waydroid/data/local/tmp/((?:mesa|wsl_drivers)/[^/]+|lib(?:d3d12(?:core)?|dxcore)\.so)",name)
+    return "/var/lib/waydroid/overlay_rw/vendor/lib64/waydroid-acc/gles/"+m[1] if m else name
 def verify(mode, b):
     def entry(i):
         p = b / str(i)
@@ -130,12 +148,13 @@ def verify(mode, b):
         if not p.is_absolute() or str(p) != name or ".." in p.parts or p == p.parent:
             fail(f"Invalid backup destination: {name}")
         original = entry(i)
-        if mode == "check":
+        p = Path(location(name))
+        if mode in ("check","destinations"):
             if p.parent.resolve() != p.parent or (original is not None and not p.parent.is_dir()):
                 fail(f"Missing or redirected restore directory: {p.parent}")
             if os.path.lexists(p) and not (p.is_symlink() or p.is_file()):
                 fail(f"Unexpected restore destination type: {p}")
-            if name == "/usr/local/lib/wsl-waydroid-acc/current" and original and (b / str(i)).is_symlink():
+            if str(p) == "/var/lib/waydroid-acc/runtime/acc/current" and original and (b / str(i)).is_symlink():
                 if not (p.parent / original[-1]).is_dir():
                     fail(f"Previous host release no longer exists: {original[-1]}")
         entries.append([name, original])
@@ -147,9 +166,11 @@ def verify(mode, b):
         (b / "snapshot.pending").write_text(sealed + "\n")
     elif sealed != (b / "snapshot.v1").read_text().strip():
         fail("Backup integrity check failed; no files restored")
+    paths = [location(name) for name in paths]
+    if len(set(paths)) != len(paths): fail("Duplicate mapped backup destination")
     label = backup_name.fullmatch(b.name)
     if label and label[1]:
-        markers = ("/usr/local/lib/wsl-waydroid-acc/current", str(b.parent/"installed.sha256"))
+        markers = ("/var/lib/waydroid-acc/runtime/acc/current", str(b.parent/"installed.sha256"))
         if not all(p in paths for p in markers):
             fail(f"Missing installation markers in labeled backup: {b}")
         current, manifest = (b / str(paths.index(p)) for p in markers)
@@ -161,7 +182,7 @@ def verify(mode, b):
 
 def rotate(state, newest):
     # Installation and restore rotate releases under the deployment lock after commit.
-    prefix = Path("/usr/local/lib/wsl-waydroid-acc")
+    prefix = Path("/var/lib/waydroid-acc/runtime/acc")
     releases, current = prefix / "releases", prefix / "current"
     def owned_dir(p):
         return p.resolve(strict=True) == p and p.is_dir() and p.stat().st_uid == 0 and not p.stat().st_mode & 0o022
@@ -171,7 +192,7 @@ def rotate(state, newest):
         if not os.path.lexists(link): return None
         if not link.is_symlink(): fail(f"Invalid release link: {link}")
         # Interpret a saved relative link from the directory that originally contained it.
-        p = prefix / os.readlink(link)
+        p = prefix / location(os.readlink(link))
         if p.parent != releases or not owned_dir(p): fail(f"Unrecognized release target: {p}")
         return p
 
@@ -194,7 +215,8 @@ def rotate(state, newest):
         if bool(prev) != os.path.lexists(b / str(paths.index(str(state/"installed.sha256")))):
             fail(f"Inconsistent snapshot markers: {b}")
         snapshots[b] = prev
-    keep = set()
+    # Sealed pre-layout snapshots also retain the release needed by their original service files.
+    keep = {b for b in snapshots if "/usr/local/lib/wsl-waydroid-acc/current" in (b/"paths").read_text().splitlines()}
     if newest:
         b = Path(newest)
         if not live or b not in snapshots: fail("Missing committed deployment; skipping rotation")
@@ -222,7 +244,8 @@ def rotate(state, newest):
 if mode == "rotate":
     rotate(Path(directory), args[0] if args else None)
 else:
-    verify(mode, Path(directory))
+    paths = verify(mode, Path(directory))
+    if mode == "destinations": print("\n".join(paths))
 PY
 }
 # Copy files and symlinks without dereferencing; rename on the target filesystem.
@@ -231,15 +254,16 @@ replace(){
     tmp=$(mktemp -d "${to%/*}/.wd-acc.XXXXXXXX") || return 1
     cp -aT -- "$from" "$tmp/new" && mv -fT -- "$tmp/new" "$to" && rmdir -- "$tmp"
 }
-if [[ $mode == restore ]]; then
+if [[ $mode == restore || $mode == restore-check ]]; then
     exec 9>/run/waydroid-acc-deploy.lock; flock -n 9
     backup=$(realpath -e -- "$2")
     [[ ${backup%/*} == "$state" && ${backup##*/} =~ ^deploy\.((stock|acc)\.)?[a-zA-Z0-9]{8}$ &&
        $(realpath -e "$state") == "$state" && $(stat -c '%u:%a' "$state" "$backup") == $'0:700\n0:700' &&
        -f $backup/snapshot.v1 && ! -L $backup/snapshot.v1 && -f $backup/paths && ! -L $backup/paths ]] ||
         { echo 'Expected a completed, sealed deployment backup in the root-private ACC state directory.' >&2; exit 1; }
-    snapshot check "$backup"
-    mapfile -t paths < "$backup/paths"
+    inventory=$(snapshot destinations "$backup")
+    mapfile -t paths <<<"$inventory"
+    if [[ $mode == restore-check ]]; then echo "Verified sealed backup and ${#paths[@]} restore destinations: $backup"; exit; fi
     exec 8>/run/waydroid-acc-start.lock; flock -n 8
     for unit in waydroid-adb-local.socket waydroid-adb-local.service waydroid-acc-touch.service waydroid-container.service waydroid-acc-input.service waydroid-acc-consumer.service waydroid-acc-weston.service; do
         # LoadState distinguishes an absent unit from a failed systemd query.
@@ -266,10 +290,10 @@ if [[ $mode == restore ]]; then
 fi
 
 # Verification, planning and installation all use the same private copy of the payload.
-payload=$(realpath -e -- "${1:-.}") || die 'Artifact directory does not exist'
-parts=(host runtime licenses vendor SHA256SUMS deploy.sh LICENSE THIRD_PARTY_NOTICES.md)
+payload=$(realpath -e -- "${1:-.}") || die 'Artifact directory does not exist. Please check input directory.'
+parts=(host runtime licenses vendor SHA256SUMS deploy.sh migrate-layout.py deploy-audit.py LICENSE THIRD_PARTY_NOTICES.md)
 for part in "${parts[@]}"; do
-    [[ -e $payload/$part && ! -L $payload/$part ]] || die "Missing or linked ACC artifact: $payload/$part"
+    [[ -e $payload/$part && ! -L $payload/$part ]] || die "Missing or linked ACC artifact: $payload/$part. Please check input directory."
 done
 unpack=$(mktemp -d)
 cleanup(){ rm -rf -- "$unpack"; }
@@ -292,7 +316,7 @@ def check(base, required):
         with path.open('rb') as f:
             if hashlib.file_digest(f,'sha256').hexdigest()!=m[1]: raise SystemExit(f"Checksum mismatch: {path}")
     if seen!=required: raise SystemExit(f"Missing manifest entries in {manifest}: {sorted(required-seen)}")
-check(root,{'host/SHA256SUMS','runtime/SHA256SUMS','licenses/SHA256SUMS','deploy.sh',
+check(root,{'host/SHA256SUMS','runtime/SHA256SUMS','licenses/SHA256SUMS','deploy.sh','migrate-layout.py','deploy-audit.py',
             'LICENSE','THIRD_PARTY_NOTICES.md','vendor/libdeflate-COPYING'})
 if {p.name for p in (root/'vendor').iterdir()} != {'libdeflate-COPYING'}:
     raise SystemExit("Expected only the libdeflate copyright notice in vendor/")
@@ -313,7 +337,7 @@ gallium/targets/dri/libgallium-26.0.8.so""".split())),('runtime',set("""android/
 android/system/bin/surfaceflinger
 android/system/lib64/acc-systemui/libhwui.so
 android/system/lib64/libgui.so
-android/vendor/lib64/acc-dzn/libvulkan_dzn.so
+android/vendor/lib64/waydroid-acc/vulkan/libvulkan_dzn.so
 android/vendor/lib64/hw/acc-dzn-app.so
 android/vendor/lib64/hw/acc-dzn-sf.so
 android/vendor/lib64/hw/acc-dzn-ui.so
@@ -354,7 +378,7 @@ wayland-backend.so""".split()))]:
     check(base,required)
 PY
 profile_files=(vendor/lib64/hw/{vulkan.pastel,acc-dzn-app,acc-dzn-sf,acc-dzn-ui}.so
-               vendor/lib64/acc-dzn/libvulkan_dzn.so system/bin/{surfaceflinger,acc-systemui-hwui}
+               vendor/lib64/waydroid-acc/vulkan/libvulkan_dzn.so system/bin/{surfaceflinger,acc-systemui-hwui}
                system/lib64/{libgui.so,acc-systemui/libhwui.so})
 if [[ $mode == verify ]]; then echo 'Verified complete ACC artifacts (runtime, host, installer, licenses and notices).'; exit; fi
 host="$root/host"; source="$root/runtime"; services="$source/services"
@@ -363,11 +387,13 @@ base=/var/lib/waydroid
 if [[ $mode == install ]]; then exec 9>/run/waydroid-acc-deploy.lock; flock -n 9 || die 'Another deployment is in progress'; fi
 if [[ $mode == stock-check ]]; then stock=1
 else
-    link=/usr/local/lib/wsl-waydroid-acc/current; start=/usr/local/sbin/waydroid-acc-start
-    if [[ -L $link && -d $link && $(realpath -e "$link") == /usr/local/lib/wsl-waydroid-acc/releases/* && -s $state/installed.sha256 && ! -L $state/installed.sha256 && -L $start && $(readlink "$start") == "$link/bin/waydroid-acc-start" ]]; then
+    link=/var/lib/waydroid-acc/runtime/acc/current; start=/usr/local/sbin/waydroid-acc-start
+    if [[ -L $link && -d $link && $(realpath -e "$link") == /var/lib/waydroid-acc/runtime/acc/releases/* && -s $state/installed.sha256 && ! -L $state/installed.sha256 && -L $start && $start -ef "$link/bin/waydroid-acc-start" ]]; then
         echo 'Target: existing ACC; using upgrade checks.'
     elif [[ ! -e $link && ! -L $link && ! -e $start && ! -L $start && ! -e $state/installed.sha256 && ! -L $state/installed.sha256 ]]; then
         stock=1; echo 'Target: no ACC markers; checking for a pristine stock installation.'
+    elif [[ -L /usr/local/lib/wsl-waydroid-acc/current && ! -e $link ]]; then
+        die 'Legacy installation: run the bundled migrate-layout.py plan --user <session-user> before installing.'
     else die 'Partial ACC installation; refusing to guess. Inspect current, launcher and installed.sha256 or restore a backup.'; fi
 fi
 if ((stock)); then
@@ -389,7 +415,7 @@ if [[ -e $vkms_rule || -L $vkms_rule ]]; then
     [[ -f $vkms_rule && ! -L $vkms_rule ]] && cmp -s "$staged_rule" "$vkms_rule" ||
         die "Refusing to replace a conflicting VKMS rule: $vkms_rule"
 fi
-prefix=/usr/local/lib/wsl-waydroid-acc
+prefix=/var/lib/waydroid-acc/runtime/acc
 current="$prefix/current"
 launcher=/usr/local/sbin/waydroid-acc-start
 launcher_target="$current/bin/${launcher##*/}"
@@ -432,7 +458,7 @@ for unit in "$input" "$consumer" "$weston"; do
     sed -e "s/^User=@ACC_SESSION_USER@$/User=$account/" -e "s/@ACC_SYSTEMUI_UID@/$ui_uid/g" -e "s/@ACC_LAUNCHER_UID@/$launcher_uid/g" "$template" >"$unpack/$unit"
 done
 overlay=/var/lib/waydroid/overlay_rw
-android_files=("$overlay/system/system/lib64/libEGL_angle.so" "$userdir/.local/share/waydroid/data/local/tmp/mesa/libgallium-26.0.8.so"
+android_files=("$overlay/system/system/lib64/libEGL_angle.so" "$overlay/vendor/lib64/waydroid-acc/gles/mesa/libgallium-26.0.8.so"
                "$overlay/system/system/lib64/libGLESv2_angle.so" "$overlay/vendor/lib64/hw/hwcomposer.waydroid.so")
 data="$userdir/.local/share/waydroid/data/local/tmp"
 if ((stock)); then
@@ -516,15 +542,15 @@ if ((!stock)); then
 for dep in libdxcore.so libd3d12.so libd3d12core.so mesa/{libdisplay-info.so.3,libdrm.so.2,libexpat.so.1,libudev.so.1,libzstd.so.1}; do
     found=0
     for dir in "$overlay/vendor" "$base/overlay/vendor" "$base/rootfs/vendor"; do
-        [[ ! -s "$dir/lib64/acc-dzn/$dep" ]] || found=1
+        [[ ! -s "$dir/lib64/waydroid-acc/vulkan/$dep" ]] || found=1
     done
-    ((found)) || { echo "Missing guest runtime dependency: /vendor/lib64/acc-dzn/$dep" >&2; exit 1; }
+    ((found)) || { echo "Missing guest runtime dependency: /vendor/lib64/waydroid-acc/vulkan/$dep" >&2; exit 1; }
 done
 adapter=0
 for dir in "$overlay/vendor" "$base/overlay/vendor" "$base/rootfs/vendor"; do
-    for f in "$dir"/lib64/acc-dzn/wsl_drivers/*.so; do [[ ! -s $f ]] || adapter=1; done
+    for f in "$dir"/lib64/waydroid-acc/vulkan/wsl_drivers/*.so; do [[ ! -s $f ]] || adapter=1; done
 done
-((adapter)) || { echo "Missing adapter UMDs in /vendor/lib64/acc-dzn/wsl_drivers" >&2; exit 1; }
+((adapter)) || { echo "Missing adapter UMDs in /vendor/lib64/waydroid-acc/vulkan/wsl_drivers" >&2; exit 1; }
 fi
 configs=("$base/waydroid.cfg" "$base/waydroid_base.prop" "$base/waydroid.prop")
 for i in "${!configs[@]}"; do
@@ -533,11 +559,21 @@ for i in "${!configs[@]}"; do
 done
 [[ ! -e $current || -L $current ]]
 if [[ -e $launcher || -L $launcher ]]; then
-    [[ -L $launcher && $(readlink "$launcher") == "$launcher_target" ]] || {
+    [[ -L $launcher && $launcher -ef $launcher_target ]] || {
         echo "Refusing to replace unrelated $launcher" >&2; exit 1
     }
 fi
 socket_dir="$userdir/.local/share/waydroid/data/local/tmp/waydroid-acc"
+launch_args=()
+if [[ -f /run/waydroid-acc-window.env ]]; then
+    for field in WINDOW_MODE WIDTH HEIGHT MOUSE_MODE; do
+        value=$(sed -n "s/^ACC_${field}=//p" /run/waydroid-acc-window.env)
+        case $field in WINDOW_MODE) win=$value;; WIDTH) w=$value;; HEIGHT) h=$value;; MOUSE_MODE) mouse=$value;; esac
+    done
+    if [[ $win =~ ^(free|fix|ratio)$ && $mouse =~ ^(pointer|touch)$ && $w =~ ^[1-9][0-9]{2,3}$ && $h =~ ^[1-9][0-9]{2,3}$ ]]; then
+        launch_args=(-w "$win" -r "${w}x${h}" -m "$mouse")
+    fi
+fi
 vendor_hal="$overlay/vendor/lib64/hw/hwcomposer.vendor-base.so"
 video_init="$overlay/system/system/etc/init/waydroid-acc-video.rc"
 ((stock)) || [[ -f $vendor_hal && ! -L $vendor_hal && $(sha256sum "$vendor_hal" | cut -d' ' -f1) == 942fad47d8372ea1eb6873a8ccad0954d91592b0fc6137d8eff2f638043f1a29 ]] || { echo "Missing or unsupported configured HWC base: $vendor_hal (not the stock HWC)." >&2; exit 1; }
@@ -566,7 +602,9 @@ if [[ $mode == plan ]]; then
     echo "Preflight passed for $account: fixed-phase HWC, GLES, app/UI/SF Vulkan roles, Dozen and Android platform files. No live changes."
     exit 0
 fi
-install -d -m700 "$state"
+install -d -m755 /var/lib/waydroid-acc /var/lib/waydroid-acc/runtime /var/lib/waydroid-acc/logs
+install -d -m755 -o "$account" -g "$(id -gn "$account")" /var/lib/waydroid-acc/logs/weston
+install -d -m700 /var/lib/waydroid-acc/backups "$state"
 if ((stock)); then backup_kind=stock; else backup_kind=acc; fi
 backup=$(mktemp -d "$state/deploy.$backup_kind.XXXXXXXX")
 release=''
@@ -688,6 +726,9 @@ if ((stock)); then
     for to in "${android_files[@]}" "$video_init" "$units/$hook" "$socket_dir/dummy"; do ensure_dir "${to%/*}"; done
 fi
 install -d -o "$account" -g "$(id -gn "$account")" -m0711 "$socket_dir"
+if [[ ! -e $socket_dir/home && ! -L $socket_dir/home ]]; then
+    install -d -m1777 "$socket_dir/home"
+fi
 if [[ ! -f $video_init ]]; then install -m644 "$services/decoder-output.rc" "$video_init"; fi
 # Match the image's root:shell 0751 bin directory when copying it up.
 if [[ ! -d $capdir ]]; then install -d -o 0 -g 2000 -m0751 "$capdir"; fi
@@ -724,7 +765,7 @@ test -f "$marker"
 systemctl daemon-reload
 systemctl enable "$input" "$consumer"
 systemctl restart "$input" "$consumer"
-"$launcher" 9>&-
+"$launcher" "${launch_args[@]}" 9>&-
 
 for name in "$input" "$consumer" "$weston"; do systemctl is-active --quiet "$name"; done
 for spec in "$input:input-broker" "$consumer:texture-consumer"; do
@@ -746,7 +787,7 @@ grep -qF "/vendor/lib64/hw/hwcomposer.phase-parent.so" "/proc/$hwc/maps"
 grep -qF "/vendor/lib64/hw/acc-dzn-sf.so" "/proc/$sf/maps"
 grep -qF "/vendor/lib64/hw/${vendor_hal##*/}" "/proc/$hwc/maps"
 for name in libEGL_angle.so libGLESv2_angle.so; do cmp "$source/$name" "/proc/$sf/root/system/lib64/$name"; done
-cmp "$source/$driver" "/proc/$sf/root/data/local/tmp/mesa/$driver"
+cmp "$source/$driver" "/proc/$sf/root/vendor/lib64/waydroid-acc/gles/mesa/$driver"
 cmp "$source/hwcomposer.waydroid.so" "/proc/$hwc/root/vendor/lib64/hw/hwcomposer.waydroid.so"
 for i in "${!profile_files[@]}"; do cmp "${android_sources[i+1]}" "/proc/$sf/root/${profile_files[i]}"; done
 if ((stock)); then

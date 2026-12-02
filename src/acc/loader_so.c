@@ -2,7 +2,7 @@
  * the mapped libraries and ABI adapters; bionic supplies the host runtime. */
 #define _GNU_SOURCE
 #ifndef ACC_GUEST_RUNTIME
-#define ACC_GUEST_RUNTIME "/data/local/tmp"
+#define ACC_GUEST_RUNTIME "/vendor/lib64/waydroid-acc/gles"
 #endif
 #include <stdio.h>
 #include <stdlib.h>
@@ -1951,7 +1951,7 @@ static const char *mesa_dir(void) {
     return ACC_GUEST_RUNTIME "/mesa";
 #else
     const char *d = getenv("MESA_DIR");
-    return (d && *d) ? d : "/data/local/tmp/mesa";
+    return (d && *d) ? d : ACC_GUEST_RUNTIME "/mesa";
 #endif
 }
 
@@ -1993,9 +1993,9 @@ static int proc_is_zygote(void) {
 static void ensure_writable_home(void) {
     const char *h = getenv("HOME");
     if (h && *h && access(h, W_OK) == 0) return;
-    if (access("/data/local/tmp/home", W_OK) != 0) mkdir("/data/local/tmp/home", 0777);
-    setenv("HOME", "/data/local/tmp/home", 1);
-    fprintf(stderr, "[ldr] HOME -> /data/local/tmp/home (原值 %s)\n", (h && *h) ? h : "(空)");
+    if (access("/data/local/tmp/waydroid-acc/home", W_OK) != 0) mkdir("/data/local/tmp/waydroid-acc/home", 0777);
+    setenv("HOME", "/data/local/tmp/waydroid-acc/home", 1);
+    fprintf(stderr, "[ldr] HOME -> /data/local/tmp/waydroid-acc/home (原值 %s)\n", (h && *h) ? h : "(空)");
 }
 
 __attribute__((visibility("default"))) int glibc_ldr_init(void) {
@@ -2007,11 +2007,11 @@ __attribute__((visibility("default"))) int glibc_ldr_init(void) {
     ldr_install_signals();
     if (env_on("SKIP_CXX_INIT")) g_skip_cxx_init = 1;
     load_skip_list();
-    lib_t *dx   = load_elf("/data/local/tmp/libdxcore.so");
+    lib_t *dx   = load_elf(ACC_GUEST_RUNTIME "/libdxcore.so");
     if (dx)   run_inits(dx);
-    lib_t *core = load_elf("/data/local/tmp/libd3d12core.so");
+    lib_t *core = load_elf(ACC_GUEST_RUNTIME "/libd3d12core.so");
     if (core) run_inits(core);
-    lib_t *d3d  = load_elf("/data/local/tmp/libd3d12.so");
+    lib_t *d3d  = load_elf(ACC_GUEST_RUNTIME "/libd3d12.so");
     if (d3d)  run_inits(d3d);
 
 

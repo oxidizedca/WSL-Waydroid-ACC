@@ -1,14 +1,21 @@
 #!/usr/bin/env bash
 set -euo pipefail
+# Run the mutating entry under the preview and file-report supervisor.
+entry=$(realpath -e -- "$0")
+if [[ ${ACC_DEPLOY_AUDITOR:-} != "$PPID:$entry" ]]; then
+    audit="${entry%/*}/deploy-audit.py"
+    exec python3 -B "$audit" coldfix "$entry" install "$@"
+fi
 [ "$(id -u)" = 0 ] || { echo "请用 sudo 运行: sudo bash $0"; exit 1; }
 HERE=$(cd "$(dirname "$0")" && pwd)
-KDIR=/usr/local/lib/waydroid-kernelsu
+KDIR=/var/lib/waydroid-acc/runtime/kernelsu
 data=$(sh "$HERE/session-data.sh")
 ADB=$data/adb
 DST=$ADB/ksud
 ZY=$ADB/modules/zygisksu
-BK=$KDIR/ksud-orig.bak
+BK=/var/lib/waydroid-acc/backups/kernelsu-coldfix/ksud-orig.bak
 mkdir -p "$KDIR"
+install -d -m700 /var/lib/waydroid-acc/backups "${BK%/*}"
 # The recorded /data path identifies the Android installation that owns the backup.
 if [[ -f $KDIR/data-root ]]; then
   [[ $(cat "$KDIR/data-root") == "$data" ]] || { echo "Backup belongs to a different /data" >&2; exit 1; }
